@@ -1,0 +1,11 @@
+# Track only project files. Opt in new source files explicitly.
+/*
+!/.gitattributes
+!/.gitignore
+!/README.md
+!/app.py
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/windows.yml
