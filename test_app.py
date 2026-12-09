@@ -14,49 +14,54 @@ class FileSelectionTests(unittest.TestCase):
         self.app = FileSelectionApp(self.window)
         self.window.update_idletasks()
 
-    def choose_files(self, *paths: str) -> None:
-        with patch('app.filedialog.askopenfilenames', return_value=paths):
-            self.app.add_files()
+    def choose_file(self, slot: int, path: str) -> None:
+        with patch('app.filedialog.askopenfilename', return_value=path):
+            self.app.select_file(slot)
 
-    def test_starts_with_no_files(self) -> None:
-        self.assertEqual(self.app.selected_paths, [])
-        self.assertEqual(self.app.file_list.size(), 0)
+    def test_starts_empty_with_validation_disabled(self) -> None:
+        self.assertEqual(self.app.selected_paths, [None, None])
+        self.assertEqual([name.get() for name in self.app.file_names], ['', ''])
+        self.assertEqual(self.app.results.get('1.0', 'end-1c'), '')
+        self.assertTrue(self.app.validate_button.instate(['disabled']))
 
-    def test_adds_files_in_order_and_displays_only_names(self) -> None:
-        self.choose_files('examples/first.txt', 'examples/second.txt')
+    def test_fills_both_slots_and_displays_only_names(self) -> None:
+        self.choose_file(0, 'examples/first.txt')
+        self.choose_file(1, 'examples/second.txt')
 
         self.assertEqual(
             self.app.selected_paths,
             [Path('examples/first.txt'), Path('examples/second.txt')],
         )
-        self.assertEqual(self.app.file_list.get(0, 'end'), ('first.txt', 'second.txt'))
+        self.assertEqual([name.get() for name in self.app.file_names], ['first.txt', 'second.txt'])
+        self.assertTrue(self.app.validate_button.instate(['disabled']))
 
-    def test_ignores_duplicate_paths_in_and_across_selections(self) -> None:
-        self.choose_files('first.txt', 'first.txt')
-        self.choose_files('first.txt', 'second.txt')
+    def test_keeps_the_previous_selection_when_the_other_slot_has_the_same_path(self) -> None:
+        self.choose_file(0, 'first.txt')
+        self.choose_file(1, 'second.txt')
+        self.choose_file(1, 'first.txt')
 
         self.assertEqual(self.app.selected_paths, [Path('first.txt'), Path('second.txt')])
-        self.assertEqual(self.app.file_list.get(0, 'end'), ('first.txt', 'second.txt'))
+        self.assertEqual(self.app.file_names[1].get(), 'second.txt')
+        self.assertTrue(self.app.status.get())
 
-    def test_canceling_preserves_existing_files(self) -> None:
-        self.choose_files('first.txt')
-        self.choose_files()
+    def test_canceling_preserves_the_existing_file(self) -> None:
+        self.choose_file(0, 'first.txt')
+        self.choose_file(0, '')
 
-        self.assertEqual(self.app.selected_paths, [Path('first.txt')])
-        self.assertEqual(self.app.file_list.get(0, 'end'), ('first.txt',))
+        self.assertEqual(self.app.selected_paths, [Path('first.txt'), None])
+        self.assertEqual(self.app.file_names[0].get(), 'first.txt')
 
-    def test_removes_non_adjacent_selections_from_list_and_state(self) -> None:
-        self.choose_files('first.txt', 'second.txt', 'third.txt')
-        self.app.file_list.selection_set(0)
-        self.app.file_list.selection_set(2)
-        self.app.remove_files()
+    def test_clears_only_the_requested_slot(self) -> None:
+        self.choose_file(0, 'first.txt')
+        self.choose_file(1, 'second.txt')
+        self.app.clear_file(0)
 
-        self.assertEqual(self.app.selected_paths, [Path('second.txt')])
-        self.assertEqual(self.app.file_list.get(0, 'end'), ('second.txt',))
+        self.assertEqual(self.app.selected_paths, [None, Path('second.txt')])
+        self.assertEqual([name.get() for name in self.app.file_names], ['', 'second.txt'])
 
-    def test_removing_with_no_selection_keeps_files(self) -> None:
-        self.choose_files('first.txt')
-        self.app.remove_files()
+    def test_clearing_an_empty_slot_keeps_the_other_file(self) -> None:
+        self.choose_file(1, 'second.txt')
+        self.app.clear_file(0)
 
-        self.assertEqual(self.app.selected_paths, [Path('first.txt')])
-        self.assertEqual(self.app.file_list.get(0, 'end'), ('first.txt',))
+        self.assertEqual(self.app.selected_paths, [None, Path('second.txt')])
+        self.assertEqual(self.app.file_names[1].get(), 'second.txt')
