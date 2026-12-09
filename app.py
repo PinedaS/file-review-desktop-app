@@ -10,19 +10,20 @@ class FileSelectionApp(ttk.Frame):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(4, weight=1)
         self.window = window
-        self.selected_paths: list[Path | None] = [None, None]
-        self.file_names = [tk.StringVar(), tk.StringVar()]
+        file_labels = ('Archivo 631', 'Archivo 536')
+        self.selected_paths: list[Path | None] = [None for _ in file_labels]
+        self.file_names = [tk.StringVar() for _ in file_labels]
         self.status = tk.StringVar()
 
         ttk.Label(self, text='Selección de archivos', font=('TkDefaultFont', 18, 'bold')).grid(
             row=0, column=0, sticky='w', pady=(0, 16)
         )
-        for index, file_name in enumerate(self.file_names):
+        for index, label in enumerate(file_labels):
             field = ttk.Frame(self)
             field.grid(row=index + 1, column=0, sticky='ew', pady=(0, 10))
             field.columnconfigure(1, weight=1)
-            ttk.Label(field, text=f'Archivo {index + 1}', width=12).grid(row=0, column=0, sticky='w')
-            ttk.Entry(field, textvariable=file_name, state='readonly').grid(
+            ttk.Label(field, text=label, width=12).grid(row=0, column=0, sticky='w')
+            ttk.Entry(field, textvariable=self.file_names[index], state='readonly').grid(
                 row=0, column=1, sticky='ew', padx=(0, 8)
             )
             ttk.Button(field, text='Seleccionar…', command=lambda slot=index: self.select_file(slot)).grid(
