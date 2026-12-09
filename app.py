@@ -5,43 +5,74 @@ from tkinter import filedialog, ttk
 
 class FileSelectionApp(ttk.Frame):
     def __init__(self, window: tk.Tk) -> None:
-        super().__init__(window, padding=20)
-        self.window = window
-        self.selected_paths: list[Path] = []
+        super().__init__(window, padding=24)
         self.pack(fill='both', expand=True)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(1, weight=1)
+        self.rowconfigure(4, weight=1)
+        self.window = window
+        self.selected_paths: list[Path | None] = [None, None]
+        self.file_names = [tk.StringVar(), tk.StringVar()]
+        self.status = tk.StringVar()
 
-        ttk.Label(self, text='Archivos seleccionados').grid(row=0, column=0, sticky='w')
-        self.file_list = tk.Listbox(self, selectmode='extended', exportselection=False)
-        self.file_list.grid(row=1, column=0, sticky='nsew', pady=(8, 12))
-        scrollbar = ttk.Scrollbar(self, command=self.file_list.yview)
-        scrollbar.grid(row=1, column=1, sticky='ns', pady=(8, 12))
-        self.file_list.configure(yscrollcommand=scrollbar.set)
+        ttk.Label(self, text='Selección de archivos', font=('TkDefaultFont', 18, 'bold')).grid(
+            row=0, column=0, sticky='w', pady=(0, 16)
+        )
+        for index, file_name in enumerate(self.file_names):
+            field = ttk.Frame(self)
+            field.grid(row=index + 1, column=0, sticky='ew', pady=(0, 10))
+            field.columnconfigure(1, weight=1)
+            ttk.Label(field, text=f'Archivo {index + 1}', width=12).grid(row=0, column=0, sticky='w')
+            ttk.Entry(field, textvariable=file_name, state='readonly').grid(
+                row=0, column=1, sticky='ew', padx=(0, 8)
+            )
+            ttk.Button(field, text='Seleccionar…', command=lambda slot=index: self.select_file(slot)).grid(
+                row=0, column=2
+            )
+            ttk.Button(field, text='Quitar', command=lambda slot=index: self.clear_file(slot)).grid(
+                row=0, column=3, padx=(6, 0)
+            )
 
         toolbar = ttk.Frame(self)
-        toolbar.grid(row=2, column=0, sticky='w')
-        ttk.Button(toolbar, text='Añadir archivos…', command=self.add_files).pack(side='left')
-        ttk.Button(toolbar, text='Quitar selección', command=self.remove_files).pack(side='left', padx=8)
+        toolbar.grid(row=3, column=0, sticky='ew', pady=(2, 12))
+        self.validate_button = ttk.Button(toolbar, text='Validar archivos', state='disabled')
+        self.validate_button.pack(side='left')
+        ttk.Label(toolbar, textvariable=self.status).pack(side='left', padx=12)
 
-    def add_files(self) -> None:
-        for filename in filedialog.askopenfilenames(parent=self.window):
-            path = Path(filename)
-            if path not in self.selected_paths:
-                self.selected_paths.append(path)
-                self.file_list.insert('end', path.name)
+        results_panel = ttk.LabelFrame(self, text='Resultados', padding=8)
+        results_panel.grid(row=4, column=0, sticky='nsew')
+        results_panel.columnconfigure(0, weight=1)
+        results_panel.rowconfigure(0, weight=1)
+        self.results = tk.Text(results_panel, height=8, wrap='word', state='disabled')
+        self.results.grid(row=0, column=0, sticky='nsew')
+        scrollbar = ttk.Scrollbar(results_panel, command=self.results.yview)
+        scrollbar.grid(row=0, column=1, sticky='ns')
+        self.results.configure(yscrollcommand=scrollbar.set)
 
-    def remove_files(self) -> None:
-        for index in reversed(self.file_list.curselection()):
-            del self.selected_paths[index]
-            self.file_list.delete(index)
+    def select_file(self, slot: int) -> None:
+        filename = filedialog.askopenfilename(parent=self.window)
+        if not filename:
+            return
+
+        path = Path(filename)
+        if any(other == path for index, other in enumerate(self.selected_paths) if index != slot):
+            self.status.set('Ese archivo ya está seleccionado.')
+            return
+
+        self.selected_paths[slot] = path
+        self.file_names[slot].set(path.name)
+        self.status.set('')
+
+    def clear_file(self, slot: int) -> None:
+        self.selected_paths[slot] = None
+        self.file_names[slot].set('')
+        self.status.set('')
 
 
 def main() -> None:
     window = tk.Tk()
     window.title('Selección de archivos')
-    window.geometry('560x360')
-    window.minsize(420, 250)
+    window.geometry('720x460')
+    window.minsize(565, 340)
     FileSelectionApp(window)
     window.mainloop()
 
