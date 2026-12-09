@@ -15,27 +15,31 @@ class FileSelectionApp(ttk.Frame):
         self.file_names = [tk.StringVar() for _ in file_labels]
         self.status = tk.StringVar()
 
-        ttk.Label(self, text='Selección de archivos', font=('TkDefaultFont', 18, 'bold')).grid(
-            row=0, column=0, sticky='w', pady=(0, 16)
-        )
+        ttk.Label(
+            self, text='Selección de archivos', font=('TkDefaultFont', 18, 'bold')
+        ).grid(row=0, column=0, sticky='w', pady=(0, 16))
         for index, label in enumerate(file_labels):
             field = ttk.Frame(self)
             field.grid(row=index + 1, column=0, sticky='ew', pady=(0, 10))
             field.columnconfigure(1, weight=1)
             ttk.Label(field, text=label, width=12).grid(row=0, column=0, sticky='w')
-            ttk.Entry(field, textvariable=self.file_names[index], state='readonly').grid(
-                row=0, column=1, sticky='ew', padx=(0, 8)
-            )
-            ttk.Button(field, text='Seleccionar…', command=lambda slot=index: self.select_file(slot)).grid(
-                row=0, column=2
-            )
-            ttk.Button(field, text='Quitar', command=lambda slot=index: self.clear_file(slot)).grid(
-                row=0, column=3, padx=(6, 0)
-            )
+            ttk.Entry(
+                field, textvariable=self.file_names[index], state='readonly'
+            ).grid(row=0, column=1, sticky='ew', padx=(0, 8))
+            ttk.Button(
+                field,
+                text='Seleccionar…',
+                command=lambda slot=index: self.select_file(slot),
+            ).grid(row=0, column=2)
+            ttk.Button(
+                field, text='Quitar', command=lambda slot=index: self.clear_file(slot)
+            ).grid(row=0, column=3, padx=(6, 0))
 
         toolbar = ttk.Frame(self)
         toolbar.grid(row=3, column=0, sticky='ew', pady=(2, 12))
-        self.validate_button = ttk.Button(toolbar, text='Validar archivos', state='disabled')
+        self.validate_button = ttk.Button(
+            toolbar, text='Validar archivos', state='disabled'
+        )
         self.validate_button.pack(side='left')
         ttk.Label(toolbar, textvariable=self.status).pack(side='left', padx=12)
 
@@ -55,7 +59,11 @@ class FileSelectionApp(ttk.Frame):
             return
 
         path = Path(filename)
-        if any(other == path for index, other in enumerate(self.selected_paths) if index != slot):
+        if any(
+            other == path
+            for index, other in enumerate(self.selected_paths)
+            if index != slot
+        ):
             self.status.set('Ese archivo ya está seleccionado.')
             return
 
