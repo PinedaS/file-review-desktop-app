@@ -32,15 +32,21 @@ class FileSelectionTests(unittest.TestCase):
             self.app.selected_paths,
             [Path('examples/first.txt'), Path('examples/second.txt')],
         )
-        self.assertEqual([name.get() for name in self.app.file_names], ['first.txt', 'second.txt'])
+        self.assertEqual(
+            [name.get() for name in self.app.file_names], ['first.txt', 'second.txt']
+        )
         self.assertTrue(self.app.validate_button.instate(['disabled']))
 
-    def test_keeps_the_previous_selection_when_the_other_slot_has_the_same_path(self) -> None:
+    def test_keeps_the_previous_selection_when_the_other_slot_has_the_same_path(
+        self,
+    ) -> None:
         self.choose_file(0, 'first.txt')
         self.choose_file(1, 'second.txt')
         self.choose_file(1, 'first.txt')
 
-        self.assertEqual(self.app.selected_paths, [Path('first.txt'), Path('second.txt')])
+        self.assertEqual(
+            self.app.selected_paths, [Path('first.txt'), Path('second.txt')]
+        )
         self.assertEqual(self.app.file_names[1].get(), 'second.txt')
         self.assertTrue(self.app.status.get())
 
@@ -57,7 +63,9 @@ class FileSelectionTests(unittest.TestCase):
         self.app.clear_file(0)
 
         self.assertEqual(self.app.selected_paths, [None, Path('second.txt')])
-        self.assertEqual([name.get() for name in self.app.file_names], ['', 'second.txt'])
+        self.assertEqual(
+            [name.get() for name in self.app.file_names], ['', 'second.txt']
+        )
 
     def test_clearing_an_empty_slot_keeps_the_other_file(self) -> None:
         self.choose_file(1, 'second.txt')

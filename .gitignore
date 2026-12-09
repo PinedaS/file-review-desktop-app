@@ -5,6 +5,7 @@
 !/README.md
 !/app.py
 !/test_app.py
+!/ruff.toml
 !/.github/
 /.github/*
 !/.github/workflows/
