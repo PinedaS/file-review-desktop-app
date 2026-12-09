@@ -4,6 +4,7 @@
 !/.gitignore
 !/README.md
 !/app.py
+!/test_app.py
 !/.github/
 /.github/*
 !/.github/workflows/

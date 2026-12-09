@@ -20,8 +20,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Check desktop startup
-        run: python -c "import tkinter as tk; from app import FileSelectionApp; root = tk.Tk(); root.withdraw(); app = FileSelectionApp(root); root.update(); assert app.file_list.size() == 0; root.destroy()"
+      - name: Run desktop tests
+        run: python -m unittest -v
       - name: Package desktop app
         if: github.event_name == 'workflow_dispatch'
         run: |
