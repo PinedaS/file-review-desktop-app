@@ -26,7 +26,7 @@ El cruce busca el mismo documento, contrato y unidad de captura. Si encuentra un
 
 Los saldos previos se comparan como referencia cuando el deudor tiene una sola operación en ambos archivos y se encuentra un registro previo único con la misma fecha de formalización.
 
-## Preparar una versión de Windows
+## Publicar una nueva versión en GitHub
 
 1. Ejecuta manualmente **Build Windows app** desde `main` una vez integrado el cambio.
 2. Descarga el ZIP **FileReviewDesktop-Windows** de la ejecución y prueba el ejecutable con archivos ficticios.
