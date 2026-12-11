@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import FileSelectionApp
+from format_536 import ValidationReport
 
 
 class FileSelectionTests(unittest.TestCase):
@@ -35,7 +36,28 @@ class FileSelectionTests(unittest.TestCase):
         self.assertEqual(
             [name.get() for name in self.app.file_names], ['first.txt', 'second.txt']
         )
+        self.assertTrue(self.app.validate_button.instate(['!disabled']))
+
+    def test_only_the_536_slot_enables_validation(self) -> None:
+        self.choose_file(0, 'first.txt')
         self.assertTrue(self.app.validate_button.instate(['disabled']))
+
+        self.choose_file(1, 'second.txt')
+        self.assertTrue(self.app.validate_button.instate(['!disabled']))
+
+        self.app.clear_file(1)
+        self.assertTrue(self.app.validate_button.instate(['disabled']))
+
+    def test_shows_results_without_marking_the_631_as_validated(self) -> None:
+        self.choose_file(1, 'second.txt')
+        self.app.validation_running = True
+        self.app.validation_result.put(ValidationReport(records_checked=4))
+
+        self.app.poll_validation()
+
+        self.assertIn('4', self.app.results.get('1.0', 'end-1c'))
+        self.assertIn('631', self.app.results.get('1.0', 'end-1c'))
+        self.assertTrue(self.app.validate_button.instate(['!disabled']))
 
     def test_keeps_the_previous_selection_when_the_other_slot_has_the_same_path(
         self,

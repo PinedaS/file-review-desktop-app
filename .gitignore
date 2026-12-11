@@ -4,7 +4,9 @@
 !/.gitignore
 !/README.md
 !/app.py
+!/format_536.py
 !/test_app.py
+!/test_format_536.py
 !/ruff.toml
 !/.github/
 /.github/*
