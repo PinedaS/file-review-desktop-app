@@ -1,12 +1,86 @@
 import tkinter as tk
+from bisect import bisect_right
+from itertools import accumulate
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Thread
 from tkinter import filedialog, ttk
+from tkinter.font import nametofont
 
-from format_536 import ValidationReport, validate_536
+from record_comparison import Comparison, Operation, compare_operations
 
+FORMAT_631_SLOT = 0
 FORMAT_536_SLOT = 1
+PAIR_HELP = (
+    (
+        'El 536 contiene la operación, pero el validador no encontró '
+        'una fila correspondiente en el 631.'
+    ),
+    (
+        'La misma clave aparece varias veces en uno o ambos archivos. '
+        'El validador no puede elegir una sola pareja.'
+    ),
+)
+
+
+class CounterTooltip:
+    def __init__(self, label: ttk.Label, text: str) -> None:
+        self.label = label
+        self.text = text
+        self.window = label.winfo_toplevel()
+        self.pending: str | None = None
+        self.popup: tk.Toplevel | None = None
+        for sequence in ('<Enter>', '<FocusIn>'):
+            label.bind(sequence, self.schedule)
+        for sequence in ('<Leave>', '<FocusOut>', '<Unmap>', '<Destroy>'):
+            label.bind(sequence, self.hide)
+        self.window.bind('<Escape>', self.hide, add='+')
+
+    def schedule(self, _event: tk.Event) -> None:
+        if self.pending is None and self.popup is None:
+            self.pending = self.label.after(250, self.show)
+
+    def show(self) -> None:
+        self.pending = None
+        if not self.label.winfo_ismapped():
+            return
+        popup = tk.Toplevel(self.window, takefocus=False)
+        self.popup = popup
+        popup.withdraw()
+        popup.overrideredirect(True)
+        popup.transient(self.window)
+        tk.Label(
+            popup,
+            text=self.text,
+            justify='left',
+            wraplength=305,
+            padx=8,
+            pady=5,
+            background='#fffff8',
+            foreground='#242424',
+            relief='solid',
+            borderwidth=1,
+        ).pack()
+        popup.update_idletasks()
+        left = self.window.winfo_rootx()
+        right = left + self.window.winfo_width()
+        x = max(left, min(self.label.winfo_rootx(), right - popup.winfo_reqwidth()))
+        y = self.label.winfo_rooty() + self.label.winfo_height() + 3
+        if (
+            y + popup.winfo_reqheight()
+            > self.window.winfo_rooty() + self.window.winfo_height()
+        ):
+            y = self.label.winfo_rooty() - popup.winfo_reqheight() - 3
+        popup.geometry(f'+{x}+{y}')
+        popup.deiconify()
+
+    def hide(self, _event: tk.Event | None = None) -> None:
+        if self.pending is not None:
+            self.label.after_cancel(self.pending)
+            self.pending = None
+        if self.popup is not None:
+            self.popup.destroy()
+            self.popup = None
 
 
 class FileSelectionApp(ttk.Frame):
@@ -22,7 +96,16 @@ class FileSelectionApp(ttk.Frame):
         self.status = tk.StringVar()
         self.file_buttons: list[ttk.Button] = []
         self.validation_running = False
-        self.validation_result: SimpleQueue[ValidationReport | None] = SimpleQueue()
+        self.validation_result: SimpleQueue[Comparison | str] = SimpleQueue()
+        self.operations: list[Operation] = []
+        self.row_offsets = [0]
+        self.top_row = 0
+        self.visible_rows = 8
+        self.wheel_delta = 0
+        self.operation_query = tk.StringVar()
+        self.summary = tk.StringVar()
+        self.pair_counts = [tk.StringVar() for _ in PAIR_HELP]
+        self.pair_tooltips: list[CounterTooltip] = []
 
         ttk.Label(
             self, text='Selección de archivos', font=('TkDefaultFont', 18, 'bold')
@@ -51,7 +134,7 @@ class FileSelectionApp(ttk.Frame):
         toolbar.grid(row=3, column=0, sticky='ew', pady=(2, 12))
         self.validate_button = ttk.Button(
             toolbar,
-            text='Validar 536',
+            text='Cruzar 631 y 536',
             state='disabled',
             command=self.validate_selected_file,
         )
@@ -61,12 +144,87 @@ class FileSelectionApp(ttk.Frame):
         results_panel = ttk.LabelFrame(self, text='Resultados', padding=8)
         results_panel.grid(row=4, column=0, sticky='nsew')
         results_panel.columnconfigure(0, weight=1)
-        results_panel.rowconfigure(0, weight=1)
-        self.results = tk.Text(results_panel, height=8, wrap='word', state='disabled')
-        self.results.grid(row=0, column=0, sticky='nsew')
-        scrollbar = ttk.Scrollbar(results_panel, command=self.results.yview)
-        scrollbar.grid(row=0, column=1, sticky='ns')
-        self.results.configure(yscrollcommand=scrollbar.set)
+        results_panel.rowconfigure(2, weight=1)
+        summary_panel = ttk.Frame(results_panel)
+        summary_panel.grid(row=0, column=0, columnspan=2, sticky='ew', pady=(0, 4))
+        ttk.Label(summary_panel, textvariable=self.summary, wraplength=585).pack(
+            anchor='w'
+        )
+        self.pair_summary = ttk.Frame(summary_panel)
+        self.counter_font = nametofont('TkDefaultFont', root=window).copy()
+        self.counter_font.configure(underline=True)
+        ttk.Style(window).map('CounterHelp.TLabel', background=[('focus', '#dceaff')])
+        for count, message in zip(self.pair_counts, PAIR_HELP, strict=True):
+            label = ttk.Label(
+                self.pair_summary,
+                textvariable=count,
+                takefocus=True,
+                font=self.counter_font,
+                style='CounterHelp.TLabel',
+            )
+            label.pack(side='left', padx=(0, 14))
+            self.pair_tooltips.append(CounterTooltip(label, message))
+        navigation = ttk.Frame(results_panel)
+        navigation.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(0, 4))
+        ttk.Label(navigation, text='Operación').pack(side='left', padx=(0, 5))
+        self.operation_entry = ttk.Entry(
+            navigation, textvariable=self.operation_query, width=20
+        )
+        self.operation_entry.pack(side='left')
+        self.operation_entry.bind('<Return>', lambda _: self.find_operation())
+        self.search_button = ttk.Button(
+            navigation, text='Buscar', command=self.find_operation
+        )
+        self.search_button.pack(side='left', padx=5)
+        self.row_height = max(
+            20, nametofont('TkDefaultFont', root=window).metrics('linespace') + 4
+        )
+        ttk.Style(window).configure('Comparison.Treeview', rowheight=self.row_height)
+        self.results = ttk.Treeview(
+            results_panel,
+            columns=('operation', 'field', 'value_536', 'value_631'),
+            style='Comparison.Treeview',
+            show='headings',
+            selectmode='none',
+            height=8,
+        )
+        for column, text, width in (
+            ('operation', 'Operación', 115),
+            ('field', 'Campo comparado', 275),
+            ('value_536', 'Valor en el 536', 155),
+            ('value_631', 'Valor en el 631', 155),
+        ):
+            self.results.heading(column, text=text)
+            self.results.column(
+                column,
+                width=width,
+                minwidth=105,
+                anchor='w' if column in ('operation', 'field') else 'e',
+            )
+        self.results.tag_configure('match', background='#a4efa5', foreground='#122b13')
+        self.results.tag_configure(
+            'difference', background='#ffaaa5', foreground='#41100c'
+        )
+        self.results.grid(row=2, column=0, sticky='nsew')
+        self.scrollbar = ttk.Scrollbar(results_panel, command=self.scroll_results)
+        self.scrollbar.grid(row=2, column=1, sticky='ns')
+        self.results.bind('<Configure>', self.resize_results)
+        self.results.bind('<MouseWheel>', self.scroll_wheel)
+        for sequence, count, unit in (
+            ('<Button-4>', -3, 'units'),
+            ('<Button-5>', 3, 'units'),
+            ('<Up>', -1, 'units'),
+            ('<Down>', 1, 'units'),
+            ('<Prior>', -1, 'pages'),
+            ('<Next>', 1, 'pages'),
+        ):
+            self.results.bind(
+                sequence,
+                lambda _, n=count, u=unit: self.scroll_results('scroll', str(n), u),
+            )
+        self.results.bind('<Home>', lambda _: self.scroll_results('moveto', '0'))
+        self.results.bind('<End>', lambda _: self.scroll_results('moveto', '1'))
+        self.clear_results()
 
     def select_file(self, slot: int) -> None:
         filename = filedialog.askopenfilename(parent=self.window)
@@ -84,46 +242,47 @@ class FileSelectionApp(ttk.Frame):
 
         self.selected_paths[slot] = path
         self.file_names[slot].set(path.name)
-        self.selection_changed(slot)
+        self.selection_changed()
 
     def clear_file(self, slot: int) -> None:
         self.selected_paths[slot] = None
         self.file_names[slot].set('')
-        self.selection_changed(slot)
+        self.selection_changed()
 
-    def selection_changed(self, slot: int) -> None:
+    def selection_changed(self) -> None:
         self.status.set('')
-        if slot == FORMAT_536_SLOT:
-            self.show_results('')
+        self.clear_results()
         self.update_controls()
 
     def update_controls(self) -> None:
         for button in self.file_buttons:
             button.configure(state='disabled' if self.validation_running else 'normal')
-        ready = (
-            not self.validation_running
-            and self.selected_paths[FORMAT_536_SLOT] is not None
-        )
+        ready = not self.validation_running and all(self.selected_paths)
         self.validate_button.configure(state='normal' if ready else 'disabled')
 
     def validate_selected_file(self) -> None:
-        path = self.selected_paths[FORMAT_536_SLOT]
-        if path is None or self.validation_running:
+        path_631 = self.selected_paths[FORMAT_631_SLOT]
+        path_536 = self.selected_paths[FORMAT_536_SLOT]
+        if path_631 is None or path_536 is None or self.validation_running:
             return
 
         self.validation_running = True
         self.update_controls()
-        self.status.set('Validando estructura del 536…')
-        self.show_results('')
-        Thread(target=self.read_validation, args=(path,), daemon=True).start()
+        self.status.set('Comparando operaciones…')
+        self.clear_results()
+        Thread(
+            target=self.read_validation, args=(path_631, path_536), daemon=True
+        ).start()
         self.after(50, self.poll_validation)
 
-    def read_validation(self, path: Path) -> None:
+    def read_validation(self, path_631: Path, path_536: Path) -> None:
         try:
-            with path.open('rb') as source:
-                report = validate_536(source)
+            with path_631.open('rb') as source_631, path_536.open('rb') as source_536:
+                report = compare_operations(source_631, source_536)
         except OSError:
-            self.validation_result.put(None)
+            self.validation_result.put(
+                'Comprueba que ambos archivos estén disponibles.'
+            )
         else:
             self.validation_result.put(report)
 
@@ -136,39 +295,142 @@ class FileSelectionApp(ttk.Frame):
 
         self.validation_running = False
         self.update_controls()
-        if report is None:
-            self.status.set('No se pudo leer el archivo.')
-            self.show_results(
-                'Comprueba que el archivo siga disponible y vuelve a intentar.'
-            )
+        if isinstance(report, str):
+            self.status.set('No se pudo completar el cruce.')
+            self.summary.set(report)
             return
 
-        lines = [f'Registros revisados: {report.records_checked}']
-        if report.issue_count:
-            self.status.set('Se encontraron errores de estructura.')
-            lines.append(f'Errores de estructura: {report.issue_count}')
-            for issue in report.issues:
-                location = f'Línea {issue.line}: ' if issue.line is not None else ''
-                lines.append(location + issue.code.value)
-            if report.issue_count > len(report.issues):
-                lines.append(f'Se muestran los primeros {len(report.issues)} errores.')
-        else:
-            self.status.set('Estructura del 536 correcta.')
-        lines.append('El cruce con el 631 está pendiente.')
-        self.show_results('\n'.join(lines))
+        self.operations = sorted(
+            report.operations, key=lambda item: not item.differences
+        )
+        self.row_offsets = list(
+            accumulate((len(item.fields) for item in self.operations), initial=0)
+        )
+        differences = sum(bool(operation.differences) for operation in self.operations)
+        self.status.set(
+            'Cruce completado.' if self.operations else 'Sin operaciones comparables.'
+        )
+        self.summary.set(
+            f'{len(self.operations):,} comparadas · {differences:,} con diferencias'
+        )
+        self.pair_counts[0].set(f'{report.unmatched:,} sin pareja')
+        self.pair_counts[1].set(f'{report.ambiguous:,} sin pareja única')
+        self.pair_summary.pack(anchor='w', pady=(2, 0))
+        if report.incomplete_536 or report.invalid_631:
+            self.summary.set(
+                self.summary.get()
+                + f'\nDatos incompletos: {report.incomplete_536:,} en el 536, '
+                f'{report.invalid_631:,} en el 631'
+            )
+        if self.operations:
+            self.operation_entry.configure(state='normal')
+            self.search_button.configure(state='normal')
+            self.show_rows(0)
 
-    def show_results(self, text: str) -> None:
-        self.results.configure(state='normal')
-        self.results.delete('1.0', 'end')
-        self.results.insert('1.0', text)
-        self.results.configure(state='disabled')
+    def clear_results(self) -> None:
+        self.operations = []
+        self.row_offsets = [0]
+        self.top_row = self.wheel_delta = 0
+        self.results.delete(*self.results.get_children())
+        self.summary.set('')
+        for tooltip in self.pair_tooltips:
+            tooltip.hide()
+        self.pair_summary.pack_forget()
+        self.operation_query.set('')
+        self.scrollbar.set(0, 1)
+        for control in (self.operation_entry, self.search_button):
+            control.configure(state='disabled')
+
+    def find_operation(self) -> None:
+        query = self.operation_query.get().strip()
+        matches = [
+            self.row_offsets[position]
+            for position, operation in enumerate(self.operations)
+            if query in (operation.number, operation.contract)
+        ]
+        if not matches:
+            self.status.set('No se encontró la operación entre las comparadas.')
+            return
+        self.status.set('Cruce completado.')
+        self.show_rows(next((row for row in matches if row > self.top_row), matches[0]))
+
+    def resize_results(self, event: tk.Event) -> None:
+        header = max(
+            (
+                y + 1
+                for y in range(min(event.height, 2 * self.row_height))
+                if self.results.identify_region(15, y) == 'heading'
+            ),
+            default=self.row_height + 2,
+        )
+        self.visible_rows = max(1, (event.height - header - 2) // self.row_height)
+        self.show_rows(self.top_row)
+
+    def scroll_wheel(self, event: tk.Event) -> str:
+        self.wheel_delta += event.delta
+        steps = int(self.wheel_delta / 120)
+        self.wheel_delta -= steps * 120
+        if steps:
+            self.show_rows(self.top_row - steps * 3)
+        return 'break'
+
+    def scroll_results(self, action: str, amount: str, units: str = '') -> str:
+        if action == 'moveto':
+            self.show_rows(round(float(amount) * self.row_offsets[-1]))
+        else:
+            step = self.visible_rows - 1 if units == 'pages' else 1
+            self.show_rows(self.top_row + int(amount) * max(1, step))
+        return 'break'
+
+    def show_rows(self, start: int) -> None:
+        total = self.row_offsets[-1]
+        if not total:
+            return
+        self.top_row = max(0, min(start, total - self.visible_rows))
+        stop = min(total, self.top_row + self.visible_rows)
+        first = bisect_right(self.row_offsets, self.top_row) - 1
+        self.results.delete(*self.results.get_children())
+        # Only load visible rows into Tk. Offsets locate any row in the full report.
+        for index in range(first, len(self.operations)):
+            operation = self.operations[index]
+            offset = self.row_offsets[index]
+            for row in operation.fields[max(0, self.top_row - offset) : stop - offset]:
+                symbol = '✓' if row.matches else '✗'
+                self.results.insert(
+                    '',
+                    'end',
+                    values=(
+                        operation.number,
+                        f'{symbol} {row.rule.label}',
+                        format_value(row.value_536, row.rule.kind),
+                        format_value(row.value_631, row.rule.kind),
+                    ),
+                    tags=('match' if row.matches else 'difference',),
+                )
+            if self.row_offsets[index + 1] >= stop:
+                break
+        self.results.yview_moveto(0)
+        self.scrollbar.set(self.top_row / total, stop / total)
+
+
+def format_value(value: int | bytes, kind: str) -> str:
+    if isinstance(value, bytes):
+        return b'/'.join((value[:2], value[2:4], value[4:])).decode()
+    if kind == 'amount':
+        whole, fraction = divmod(abs(value), 100)
+        sign = '-' if value < 0 else ''
+        formatted_whole = f'{whole:,}'.replace(',', '.')
+        return f'{sign}{formatted_whole},{fraction:02}'
+    if kind == 'days':
+        return f'{value} días'
+    return str(value)
 
 
 def main() -> None:
     window = tk.Tk()
-    window.title('Selección de archivos')
-    window.geometry('720x460')
-    window.minsize(565, 340)
+    window.title('Validador 631 y 536')
+    window.geometry('900x580')
+    window.minsize(720, 475)
     FileSelectionApp(window)
     window.mainloop()
 

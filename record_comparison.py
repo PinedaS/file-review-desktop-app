@@ -1,0 +1,260 @@
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import BinaryIO
+
+from format_536 import CONTRACT_RECORD_LENGTH, RECORD_LENGTHS
+
+CreditKey = tuple[bytes, bytes, bytes]
+Value = int | bytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class Field:
+    label: str
+    output_column: int
+    input_position: int
+    kind: str = 'integer'
+    restructured_only: bool = False
+    prior: bool = False
+
+
+FIELDS = (
+    Field('Saldo previo de capital', 4, 23, 'amount', prior=True),
+    Field('Saldo previo de intereses', 5, 24, 'amount', prior=True),
+    Field('Mora al corte', 17, 60, 'days'),
+    Field('Capital al formalizar', 6, 34, 'amount'),
+    Field('Intereses al formalizar', 7, 35, 'amount'),
+    Field('Modalidad del crédito', 2, 18),
+    Field('Producto', 3, 21, restructured_only=True),
+    Field('Capital al corte', 8, 47, 'amount', restructured_only=True),
+    Field('Intereses al corte', 9, 48, 'amount', restructured_only=True),
+    Field('Pago de capital al corte', 10, 54, 'amount', restructured_only=True),
+    Field('Pago de intereses al corte', 11, 55, 'amount', restructured_only=True),
+    Field(
+        'Intereses causados con efecto en PyG', 12, 59, 'amount', restructured_only=True
+    ),
+    Field('Fecha de formalización', 18, 6, 'date', restructured_only=True),
+    Field('Tipo de garantía', 19, 7, restructured_only=True),
+    Field('Valor de la garantía', 20, 8, 'amount', restructured_only=True),
+    Field('Número de reestructuraciones', 21, 9),
+    Field('Período de gracia de capital', 22, 10, restructured_only=True),
+    Field('Calificación al formalizar', 25, 40, restructured_only=True),
+    Field('Calificación al corte', 26, 53, restructured_only=True),
+    Field('Número de pagos a capital', 27, 57, restructured_only=True),
+    Field('Número de pagos a intereses', 28, 58, restructured_only=True),
+    Field('Tipo de tasa posterior', 32, 42, restructured_only=True),
+    Field('Puntos de tasa posterior', 33, 43, 'amount', restructured_only=True),
+    Field('Plazo posterior', 35, 44, restructured_only=True),
+    Field('Tipo de reestructuración', 36, 45, restructured_only=True),
+)
+OUTPUT_FIELDS = {f'{rule.output_column:02}'.encode(): rule for rule in FIELDS}
+FORMALIZATION_DATE_INDEX = FIELDS.index(OUTPUT_FIELDS[b'18'])
+
+
+@dataclass(frozen=True, slots=True)
+class FieldComparison:
+    rule: Field
+    value_536: int | bytes
+    value_631: int | bytes
+
+    @property
+    def matches(self) -> bool:
+        return self.value_536 == self.value_631
+
+
+@dataclass(frozen=True, slots=True)
+class Operation:
+    number: str
+    contract: str
+    unit: str
+    subaccount: str
+    fields: tuple[FieldComparison, ...]
+
+    @property
+    def differences(self) -> int:
+        return sum(not row.matches for row in self.fields)
+
+
+@dataclass(slots=True)
+class Comparison:
+    operations: list[Operation] = field(default_factory=list)
+    unmatched: int = 0
+    ambiguous: int = 0
+    incomplete_536: int = 0
+    invalid_631: int = 0
+
+
+def _records(source: BinaryIO, limit: int) -> Iterator[bytes]:
+    for chunk in iter(lambda: source.readline(limit + 2), b''):
+        if chunk.endswith(b'\n'):
+            chunk = chunk[:-1].removesuffix(b'\r')
+        elif len(chunk) == limit + 2:
+            while tail := source.readline(65536):
+                if tail.endswith(b'\n'):
+                    break
+        yield chunk if len(chunk) <= limit else b''
+
+
+def _identifier(value: bytes, length: int) -> bool:
+    return len(value) == length and value.isalnum()
+
+
+def _input_value(field: Field, raw: bytes) -> Value:
+    if field.kind == 'date':
+        compact = raw.replace(b'-', b'').replace(b'/', b'')
+        return compact if len(compact) == 8 and compact.isdigit() else None
+    if field.kind == 'days' and len(raw) != 5:
+        return None
+    return int(raw) if len(raw) <= 17 and raw.isdigit() else None
+
+
+def _output_value(field: Field, raw: bytes) -> Value:
+    sign, digits = raw[:1], raw[1:]
+    if sign not in (b'+', b'-'):
+        return None
+    if field.kind == 'date':
+        return digits[-8:] if digits.isdigit() else None
+    if field.kind == 'amount':
+        whole, sep, fraction = digits.partition(b'.')
+        if not (sep and whole.isdigit() and len(fraction) == 2 and fraction.isdigit()):
+            return None
+        digits = whole + fraction
+    if not digits.isdigit():
+        return None
+    return int(sign + digits)
+
+
+def _index_631(
+    source: BinaryIO, result: Comparison
+) -> tuple[dict[CreditKey, list[tuple[Value, ...]]], dict[bytes, set[bytes]]]:
+    credits: dict[CreditKey, list[tuple[Value, ...]]] = defaultdict(list)
+    contracts: dict[bytes, set[bytes]] = defaultdict(set)
+    for record in _records(source, 8192):
+        fields = record.removesuffix(b';').split(b';')
+        if len(fields) != 64:
+            result.invalid_631 += 1
+            continue
+        office, account, unit = fields[1:4]
+        document_type, document_number = fields[11:13]
+        if (
+            unit not in (b'1', b'2')
+            or not _identifier(office, 8)
+            or not _identifier(account, 10)
+            or not _identifier(document_type, 1)
+            or not _identifier(document_number, 12)
+        ):
+            result.invalid_631 += 1
+            continue
+        document, contract = (
+            document_type + document_number,
+            office[-6:] + b'00' + account,
+        )
+        values = tuple(
+            _input_value(rule, fields[rule.input_position - 1]) for rule in FIELDS
+        )
+        if any(value is None for value in values):
+            result.invalid_631 += 1
+        credits[document, contract, unit].append(values)
+        contracts[document].add(contract)
+    return credits, contracts
+
+
+def _sections_536(
+    source: BinaryIO,
+) -> Iterator[tuple[bytes, bytes, dict[bytes, Value]]]:
+    document = b''
+    sections: dict[bytes, dict[bytes, Value]] = {}
+    for record in _records(source, max(RECORD_LENGTHS.values())):
+        record_type = record[8:9]
+        if record_type == b'4':
+            for group, fields in sections.items():
+                yield document, group, fields
+            sections.clear()
+            document = record[9:22]
+        elif record_type == b'5':
+            group, column = record[14:19], record[12:14]
+            fields = sections.setdefault(group, {})
+            if column == b'01':
+                fields[column] = (
+                    record[20:38]
+                    if column not in fields and len(record) == CONTRACT_RECORD_LENGTH
+                    else None
+                )
+            elif (rule := OUTPUT_FIELDS.get(column)) is not None:
+                fields[column] = (
+                    _output_value(rule, record[19:])
+                    if column not in fields and len(record) == RECORD_LENGTHS[b'5']
+                    else None
+                )
+    for group, fields in sections.items():
+        yield document, group, fields
+
+
+def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison:
+    result = Comparison()
+    credits_631, contracts_631 = _index_631(source_631, result)
+    credits_536: dict[CreditKey, list[tuple[bytes, dict[bytes, Value]]]] = defaultdict(
+        list
+    )
+    contracts_536: dict[bytes, set[bytes]] = defaultdict(set)
+    for document, group, fields in _sections_536(source_536):
+        contract = fields.get(b'01')
+        if (
+            not isinstance(contract, bytes)
+            or not _identifier(document, 13)
+            or group[:2] not in (b'01', b'02')
+            or len(group) != 5
+            or not group[2:].isdigit()
+            or not _identifier(contract, 18)
+        ):
+            result.incomplete_536 += 1
+            contracts_536[document].add(b'')
+            continue
+        credits_536[document, contract, group[1:2]].append((group, fields))
+        contracts_536[document].add(contract)
+
+    for (document, contract, unit), entries in credits_536.items():
+        candidates = credits_631.get((document, contract, unit), [])
+        if len(entries) > 1 or len(candidates) > 1:
+            result.ambiguous += len(entries)
+            continue
+        group, fields = entries[0]
+        if not any(fields.get(column) is not None for column in OUTPUT_FIELDS):
+            result.incomplete_536 += 1
+            continue
+        if not candidates:
+            result.unmatched += 1
+            continue
+
+        # The report can carry debtor-level prior balances for multiple operations.
+        prior_rows = credits_631.get((document, contract, b'1'), [])
+        prior_values = None
+        if (
+            contracts_536[document] == contracts_631[document] == {contract}
+            and len(prior_rows) == 1
+        ):
+            date = fields.get(b'18')
+            if date is not None and date == prior_rows[0][FORMALIZATION_DATE_INDEX]:
+                prior_values = prior_rows[0]
+
+        rows = []
+        for index, (column, rule) in enumerate(OUTPUT_FIELDS.items()):
+            if rule.restructured_only and unit != b'2':
+                continue
+            sources = prior_values if rule.prior else candidates[0]
+            value_536 = fields.get(column)
+            value_631 = None if sources is None else sources[index]
+            if value_536 is not None and value_631 is not None:
+                rows.append(FieldComparison(rule, value_536, value_631))
+        if rows:
+            result.operations.append(
+                Operation(
+                    contract[-10:].decode(),
+                    contract.decode(),
+                    group[:2].decode(),
+                    group[2:].decode(),
+                    tuple(rows),
+                )
+            )
+    return result
