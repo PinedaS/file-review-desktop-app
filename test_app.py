@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import FileSelectionApp
-from format_536 import ValidationReport
+from app import FileSelectionApp, format_value
+from record_comparison import Comparison, Field, FieldComparison, Operation
 
 
 class FileSelectionTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class FileSelectionTests(unittest.TestCase):
     def test_starts_empty_with_validation_disabled(self) -> None:
         self.assertEqual(self.app.selected_paths, [None, None])
         self.assertEqual([name.get() for name in self.app.file_names], ['', ''])
-        self.assertEqual(self.app.results.get('1.0', 'end-1c'), '')
+        self.assertEqual(self.app.results.get_children(), ())
         self.assertTrue(self.app.validate_button.instate(['disabled']))
 
     def test_fills_both_slots_and_displays_only_names(self) -> None:
@@ -38,7 +38,7 @@ class FileSelectionTests(unittest.TestCase):
         )
         self.assertTrue(self.app.validate_button.instate(['!disabled']))
 
-    def test_only_the_536_slot_enables_validation(self) -> None:
+    def test_both_slots_are_required_for_comparison(self) -> None:
         self.choose_file(0, 'first.txt')
         self.assertTrue(self.app.validate_button.instate(['disabled']))
 
@@ -48,16 +48,123 @@ class FileSelectionTests(unittest.TestCase):
         self.app.clear_file(1)
         self.assertTrue(self.app.validate_button.instate(['disabled']))
 
-    def test_shows_results_without_marking_the_631_as_validated(self) -> None:
+    def test_displays_both_operations_in_the_same_table(self) -> None:
+        self.choose_file(0, 'first.txt')
         self.choose_file(1, 'second.txt')
         self.app.validation_running = True
-        self.app.validation_result.put(ValidationReport(records_checked=4))
+        self.app.validation_result.put(
+            Comparison(
+                operations=[
+                    Operation(
+                        '0000000001',
+                        '000000000000000001',
+                        '01',
+                        '001',
+                        (
+                            FieldComparison(
+                                Field('Mora al corte', 17, 60, 'days'), 8, 2
+                            ),
+                            FieldComparison(
+                                Field('Capital', 6, 34, 'amount'), 123456, 123456
+                            ),
+                        ),
+                    ),
+                    Operation(
+                        '0000000002',
+                        '000000000000000002',
+                        '02',
+                        '001',
+                        (
+                            FieldComparison(
+                                Field('Mora al corte', 17, 60, 'days'), 0, 0
+                            ),
+                        ),
+                    ),
+                ]
+            )
+        )
 
         self.app.poll_validation()
 
-        self.assertIn('4', self.app.results.get('1.0', 'end-1c'))
-        self.assertIn('631', self.app.results.get('1.0', 'end-1c'))
+        first, second, third = self.app.results.get_children()
+        self.assertEqual(
+            self.app.results.item(first, 'values'),
+            ('0000000001', '✗ Mora al corte', '8 días', '2 días'),
+        )
+        self.assertEqual(tuple(self.app.results.item(first, 'tags')), ('difference',))
+        self.assertEqual(
+            self.app.results.item(second, 'values'),
+            ('0000000001', '✓ Capital', '1.234,56', '1.234,56'),
+        )
+        self.assertEqual(tuple(self.app.results.item(second, 'tags')), ('match',))
+        self.assertEqual(
+            self.app.results.item(third, 'values'),
+            ('0000000002', '✓ Mora al corte', '0 días', '0 días'),
+        )
         self.assertTrue(self.app.validate_button.instate(['!disabled']))
+        self.app.clear_file(0)
+        self.assertEqual(self.app.results.get_children(), ())
+
+    def test_scroll_and_search_reach_rows_outside_the_initial_view(self) -> None:
+        self.choose_file(0, 'first.txt')
+        self.choose_file(1, 'second.txt')
+        rule = Field('Mora al corte', 17, 60, 'days')
+        operations = [
+            Operation(
+                f'{i:010}',
+                f'{i:018}',
+                '01',
+                '001',
+                (FieldComparison(rule, i, i), FieldComparison(rule, i, i)),
+            )
+            for i in range(1, 101)
+        ]
+        self.app.visible_rows = 8
+        self.app.validation_running = True
+        self.app.validation_result.put(Comparison(operations=operations))
+        self.app.poll_validation()
+
+        self.assertEqual(len(self.app.results.get_children()), 8)
+        self.assertEqual(self.app.scrollbar.get(), (0.0, 0.04))
+        self.app.scroll_results('scroll', '1', 'units')
+        self.assertEqual(self.app.top_row, 1)
+        self.app.operation_query.set('0000000050')
+        self.app.find_operation()
+        first = self.app.results.get_children()[0]
+        self.assertEqual(self.app.results.item(first, 'values')[0], '0000000050')
+        self.assertEqual(self.app.top_row, 98)
+        self.app.scroll_results('moveto', '1')
+        last = self.app.results.get_children()[-1]
+        self.assertEqual(self.app.results.item(last, 'values')[0], '0000000100')
+        self.assertEqual(self.app.scrollbar.get()[1], 1.0)
+
+    def test_formats_signed_amounts(self) -> None:
+        self.assertEqual(format_value(-123456789, 'amount'), '-1.234.567,89')
+
+    def test_pair_help_appears_on_hover_and_focus(self) -> None:
+        self.app.validation_result.put(Comparison(unmatched=7, ambiguous=3))
+        self.app.poll_validation()
+        self.assertEqual(
+            [count.get() for count in self.app.pair_counts],
+            ['7 sin pareja', '3 sin pareja única'],
+        )
+        self.window.deiconify()
+        self.window.update()
+        first, second = self.app.pair_tooltips
+        for tooltip, event, phrase in (
+            (first, '<Enter>', 'no encontró una fila correspondiente'),
+            (second, '<FocusIn>', 'aparece varias veces'),
+        ):
+            tooltip.label.event_generate(event)
+            self.assertIsNotNone(tooltip.pending)
+            self.window.after(350, self.window.quit)
+            self.window.mainloop()
+            self.assertIsNotNone(tooltip.popup)
+            self.assertIn(phrase, tooltip.popup.winfo_children()[0].cget('text'))
+            tooltip.label.event_generate('<Leave>')
+            self.assertIsNone(tooltip.popup)
+        self.app.clear_results()
+        self.assertEqual(self.app.pair_summary.winfo_manager(), '')
 
     def test_keeps_the_previous_selection_when_the_other_slot_has_the_same_path(
         self,

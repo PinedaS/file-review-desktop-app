@@ -1,0 +1,114 @@
+import unittest
+from io import BytesIO
+
+from record_comparison import compare_operations
+
+DOCUMENT = b'1000000000001'
+OFFICE = b'00000012'
+ACCOUNT = b'0000000034'
+CONTRACT = OFFICE[-6:] + b'00' + ACCOUNT
+
+
+def row_631(
+    days: bytes,
+    unit: bytes = b'1',
+    final_delimiter: bool = True,
+    account: bytes = ACCOUNT,
+) -> bytes:
+    columns = [b'0'] * 64
+    columns[1:4] = [OFFICE, account, unit]
+    columns[5] = b'15-05-2024'
+    columns[11:13] = [DOCUMENT[:1], DOCUMENT[1:]]
+    columns[22:24] = [b'00000000000500000', b'00000000000003500']
+    columns[33:35] = [b'00000000000490000', b'00000000000002050']
+    columns[59] = days
+    return b';'.join(columns) + (b';' if final_delimiter else b'')
+
+
+def section_536(days: int, unit: bytes = b'01', subaccount: bytes = b'001') -> bytes:
+    prefix = b'000000005536'
+    group = unit + subaccount
+    contract = (prefix + b'01' + group + b'+' + CONTRACT).ljust(70)
+    cutoff = prefix + b'17' + group + b'+' + f'{days:017}'.encode()
+    return b'\n'.join([contract, cutoff])
+
+
+def file_536(*sections: bytes) -> BytesIO:
+    return BytesIO(b'\n'.join([b'000000004' + DOCUMENT, *sections]))
+
+
+class OperationComparisonTests(unittest.TestCase):
+    def test_compares_the_same_credit_separately_by_unit(self) -> None:
+        source = BytesIO(
+            b'\r\n'.join([row_631(b'00000'), row_631(b'00008', b'2', False)])
+        )
+        result = compare_operations(
+            source, file_536(section_536(28), section_536(8, b'02'))
+        )
+        self.assertEqual(len(result.operations), 2)
+        modified, restructured = result.operations
+        self.assertEqual(
+            (modified.number, modified.contract), (ACCOUNT.decode(), CONTRACT.decode())
+        )
+        self.assertEqual(
+            (modified.fields[0].value_536, modified.fields[0].value_631), (28, 0)
+        )
+        self.assertFalse(modified.fields[0].matches)
+        self.assertTrue(restructured.fields[0].matches)
+
+    def test_compares_prior_balances_and_formalization_for_one_operation(self) -> None:
+        extra = b'\n'.join(
+            b'000000005536' + column + b'01001' + value
+            for column, value in (
+                (b'04', b'+00000000004000.00'),
+                (b'05', b'+00000000000025.00'),
+                (b'06', b'+00000000004900.00'),
+                (b'07', b'+00000000000020.50'),
+                (b'18', b'+00000000015052024'),
+            )
+        )
+        section = section_536(20) + b'\n' + extra
+        result = compare_operations(BytesIO(row_631(b'00000')), file_536(section))
+        operation = result.operations[0]
+        self.assertEqual(operation.differences, 3)
+        self.assertEqual(
+            [(item.rule.output_column, item.matches) for item in operation.fields],
+            [(4, False), (5, False), (17, False), (6, True), (7, True)],
+        )
+
+        another_account = row_631(b'00000', account=b'0000000035')
+        result = compare_operations(
+            BytesIO(b'\n'.join([row_631(b'00000'), another_account])), file_536(section)
+        )
+        self.assertEqual(
+            [item.rule.output_column for item in result.operations[0].fields],
+            [17, 6, 7],
+        )
+
+    def test_excludes_duplicates_in_either_file(self) -> None:
+        source = BytesIO(b'\n'.join([row_631(b'00001'), row_631(b'00002')]))
+        result = compare_operations(source, file_536(section_536(7)))
+        self.assertEqual(result.ambiguous, 1)
+        self.assertEqual(result.operations, [])
+
+        result = compare_operations(
+            BytesIO(row_631(b'00001')),
+            file_536(section_536(7), section_536(8, subaccount=b'002')),
+        )
+        self.assertEqual(result.ambiguous, 2)
+        self.assertEqual(result.operations, [])
+
+    def test_does_not_treat_an_invalid_631_value_as_zero(self) -> None:
+        result = compare_operations(
+            BytesIO(row_631(b'     ')), file_536(section_536(28))
+        )
+        self.assertEqual(result.operations, [])
+        self.assertEqual(result.invalid_631, 1)
+
+    def test_counts_missing_pairs_and_incomplete_536_credits(self) -> None:
+        no_cutoff = section_536(2, subaccount=b'002').split(b'\n')[0]
+        result = compare_operations(
+            BytesIO(b''), file_536(section_536(3, b'02'), no_cutoff)
+        )
+        self.assertEqual(result.unmatched, 1)
+        self.assertEqual(result.incomplete_536, 1)
