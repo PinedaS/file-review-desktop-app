@@ -7,6 +7,7 @@ from threading import Thread
 from tkinter import filedialog, ttk
 from tkinter.font import nametofont
 
+from generate_631 import GenerationError, generate_631
 from record_comparison import Comparison, Operation, compare_operations
 
 FORMAT_631_SLOT = 0
@@ -83,12 +84,107 @@ class CounterTooltip:
             self.popup = None
 
 
+class GenerationTab(ttk.Frame):
+    def __init__(self, notebook: ttk.Notebook, window: tk.Tk) -> None:
+        super().__init__(notebook, padding=16)
+        self.window = window
+        self.columnconfigure(1, weight=1)
+        self.source: Path | None = None
+        self.source_name = tk.StringVar()
+        self.output_name = tk.StringVar()
+        self.status = tk.StringVar()
+        self.result: SimpleQueue[int | str] = SimpleQueue()
+
+        ttk.Label(
+            self, text='Generar archivo 631', font=('TkDefaultFont', 18, 'bold')
+        ).grid(row=0, column=0, columnspan=3, sticky='w', pady=(0, 16))
+        for row, label, value in (
+            (1, 'Archivo 536', self.source_name),
+            (2, 'Salida', self.output_name),
+        ):
+            ttk.Label(self, text=label, width=12).grid(row=row, column=0, sticky='w')
+            ttk.Entry(self, textvariable=value, state='readonly').grid(
+                row=row, column=1, sticky='ew', padx=(0, 8), pady=(0, 10)
+            )
+        self.select_button = ttk.Button(
+            self, text='Seleccionar…', command=self.select_source
+        )
+        self.select_button.grid(row=1, column=2, sticky='n', padx=(0, 2))
+        self.generate_button = ttk.Button(
+            self, text='Generar 631', command=self.save, state='disabled'
+        )
+        self.generate_button.grid(row=3, column=0, columnspan=3, sticky='w')
+        ttk.Label(self, textvariable=self.status, wraplength=585).grid(
+            row=4, column=0, columnspan=3, sticky='w', pady=(8, 0)
+        )
+
+    def select_source(self) -> None:
+        filename = filedialog.askopenfilename(
+            parent=self.window,
+            title='Seleccionar el 536',
+            filetypes=[('Archivo TXT', '*.txt')],
+        )
+        if filename:
+            self.source = Path(filename)
+            self.source_name.set(self.source.name)
+            self.output_name.set(f'{self.source.stem}_631.txt')
+            self.status.set('')
+            self.generate_button.configure(state='normal')
+
+    def save(self) -> None:
+        if self.source is None:
+            return
+        filename = filedialog.asksaveasfilename(
+            parent=self.window,
+            title='Guardar el 631',
+            defaultextension='.txt',
+            filetypes=[('Archivo TXT', '*.txt')],
+            initialfile=self.output_name.get(),
+        )
+        if not filename:
+            return
+        output = Path(filename)
+        self.output_name.set(output.name)
+        self.status.set('Generando el 631…')
+        self.select_button.configure(state='disabled')
+        self.generate_button.configure(state='disabled')
+        Thread(target=self.write_file, args=(self.source, output), daemon=False).start()
+        self.after(75, self.poll_result)
+
+    def write_file(self, source: Path, output: Path) -> None:
+        try:
+            self.result.put(generate_631(source, output))
+        except GenerationError as error:
+            self.result.put(str(error))
+        except OSError:
+            self.result.put('No se pudo leer el 536 o guardar el 631 en esa carpeta.')
+
+    def poll_result(self) -> None:
+        try:
+            result = self.result.get_nowait()
+        except Empty:
+            self.after(75, self.poll_result)
+            return
+        self.select_button.configure(state='normal')
+        self.generate_button.configure(state='normal')
+        if isinstance(result, int):
+            self.status.set(f'631 parcial guardado · {result:,} registros.')
+        else:
+            self.status.set(result)
+
+
 class FileSelectionApp(ttk.Frame):
     def __init__(self, window: tk.Tk) -> None:
         super().__init__(window, padding=24)
         self.pack(fill='both', expand=True)
-        self.columnconfigure(0, weight=1)
-        self.rowconfigure(4, weight=1)
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill='both', expand=True)
+        comparison_tab = ttk.Frame(self.notebook, padding=16)
+        comparison_tab.columnconfigure(0, weight=1)
+        comparison_tab.rowconfigure(4, weight=1)
+        self.notebook.add(comparison_tab, text='Cruzar 631 y 536')
+        self.generation_tab = GenerationTab(self.notebook, window)
+        self.notebook.add(self.generation_tab, text='Generar archivo 631')
         self.window = window
         file_labels = ('Archivo 631', 'Archivo 536')
         self.selected_paths: list[Path | None] = [None for _ in file_labels]
@@ -108,10 +204,12 @@ class FileSelectionApp(ttk.Frame):
         self.pair_tooltips: list[CounterTooltip] = []
 
         ttk.Label(
-            self, text='Selección de archivos', font=('TkDefaultFont', 18, 'bold')
+            comparison_tab,
+            text='Selección de archivos',
+            font=('TkDefaultFont', 18, 'bold'),
         ).grid(row=0, column=0, sticky='w', pady=(0, 16))
         for index, label in enumerate(file_labels):
-            field = ttk.Frame(self)
+            field = ttk.Frame(comparison_tab)
             field.grid(row=index + 1, column=0, sticky='ew', pady=(0, 10))
             field.columnconfigure(1, weight=1)
             ttk.Label(field, text=label, width=12).grid(row=0, column=0, sticky='w')
@@ -130,7 +228,7 @@ class FileSelectionApp(ttk.Frame):
             clear_button.grid(row=0, column=3, padx=(6, 0))
             self.file_buttons.extend((select_button, clear_button))
 
-        toolbar = ttk.Frame(self)
+        toolbar = ttk.Frame(comparison_tab)
         toolbar.grid(row=3, column=0, sticky='ew', pady=(2, 12))
         self.validate_button = ttk.Button(
             toolbar,
@@ -141,7 +239,7 @@ class FileSelectionApp(ttk.Frame):
         self.validate_button.pack(side='left')
         ttk.Label(toolbar, textvariable=self.status).pack(side='left', padx=12)
 
-        results_panel = ttk.LabelFrame(self, text='Resultados', padding=8)
+        results_panel = ttk.LabelFrame(comparison_tab, text='Resultados', padding=8)
         results_panel.grid(row=4, column=0, sticky='nsew')
         results_panel.columnconfigure(0, weight=1)
         results_panel.rowconfigure(2, weight=1)

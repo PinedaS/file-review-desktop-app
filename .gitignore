@@ -4,9 +4,11 @@
 !/.gitignore
 !/README.md
 !/app.py
+!/generate_631.py
 !/record_comparison.py
 !/format_536.py
 !/test_app.py
+!/test_generate_631.py
 !/test_record_comparison.py
 !/test_format_536.py
 !/ruff.toml
