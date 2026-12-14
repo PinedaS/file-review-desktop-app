@@ -1,6 +1,6 @@
 # File Review Desktop
 
-Validador de escritorio para cruzar el 631 y el 536. Los archivos se leen en el equipo de quien ejecuta la aplicación.
+Aplicación de escritorio para cruzar el 631 y el 536 o generar un 631 a partir de un 536. Los archivos se procesan en el equipo de quien ejecuta la aplicación.
 
 ## Descargar para Windows
 
@@ -25,6 +25,15 @@ python app.py
 El cruce busca el mismo documento, contrato y unidad de captura. Si encuentra una sola pareja, compara los campos que reconoce para esa unidad y que vienen en los dos archivos.
 
 Los saldos previos se comparan como referencia cuando el deudor tiene una sola operación en ambos archivos y se encuentra un registro previo único con la misma fecha de formalización.
+
+## Generar un 631
+
+1. Abre la pestaña **Generar archivo 631** y selecciona el 536.
+2. Pulsa **Generar 631** y elige dónde guardar el TXT.
+
+El resultado es un 631 parcial de 64 campos separados por punto y coma. Se completan los campos que se pueden reconstruir con el mapeo disponible. Los demás quedan vacíos.
+
+El prefijo de oficina se completa con `00`, el que traen los dos GOF de referencia. Los importes de saldo previo y provisiones quedan vacíos porque el 536 no permite reconstruir con certeza sus valores en el GOF.
 
 ## Publicar una nueva versión en GitHub
 

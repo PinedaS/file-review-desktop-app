@@ -160,7 +160,7 @@ def _index_631(
     return credits, contracts
 
 
-def _sections_536(
+def read_536_sections(
     source: BinaryIO,
 ) -> Iterator[tuple[bytes, bytes, dict[bytes, Value]]]:
     document = b''
@@ -198,7 +198,7 @@ def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison
         list
     )
     contracts_536: dict[bytes, set[bytes]] = defaultdict(set)
-    for document, group, fields in _sections_536(source_536):
+    for document, group, fields in read_536_sections(source_536):
         contract = fields.get(b'01')
         if (
             not isinstance(contract, bytes)

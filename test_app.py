@@ -48,6 +48,20 @@ class FileSelectionTests(unittest.TestCase):
         self.app.clear_file(1)
         self.assertTrue(self.app.validate_button.instate(['disabled']))
 
+    def test_generation_tab_has_an_independent_536_picker(self) -> None:
+        tabs = self.app.notebook.tabs()
+        self.assertEqual(
+            [self.app.notebook.tab(tab, 'text') for tab in tabs],
+            ['Cruzar 631 y 536', 'Generar archivo 631'],
+        )
+        generation = self.app.generation_tab
+        self.assertTrue(generation.generate_button.instate(['disabled']))
+        with patch('app.filedialog.askopenfilename', return_value='one.txt'):
+            generation.select_source()
+        self.assertEqual(generation.output_name.get(), 'one_631.txt')
+        self.assertTrue(generation.generate_button.instate(['!disabled']))
+        self.assertEqual(self.app.selected_paths, [None, None])
+
     def test_displays_both_operations_in_the_same_table(self) -> None:
         self.choose_file(0, 'first.txt')
         self.choose_file(1, 'second.txt')
