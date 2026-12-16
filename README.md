@@ -6,14 +6,6 @@ Aplicación de escritorio para cruzar el 631 y el 536 o generar un 631 a partir 
 
 Descarga [FileReviewDesktop.exe](https://github.com/PinedaS/file-review-desktop-app/releases/latest/download/FileReviewDesktop.exe) y ábrelo en Windows de 64 bits. No hace falta instalar Python.
 
-## Ejecutar
-
-Requiere Python 3.12 con Tkinter. Desde la carpeta del proyecto:
-
-```sh
-python app.py
-```
-
 ## Comparar operaciones
 
 1. Carga el 631 y el 536 del mismo corte.
@@ -22,7 +14,13 @@ python app.py
 
 Usa **Buscar** para localizar un contrato de 10 dígitos dentro del filtro seleccionado. Si el número se repite, revisa la identificación y los 4 dígitos de la oficina. El resumen cuenta las operaciones del cruce completo.
 
-Pulsa **Descargar inconsistencias (631)** para guardar las filas originales de las operaciones con algún campo en rojo. El TXT conserva el orden del 631 y contiene cada fila afectada una sola vez, independientemente del filtro visible. Las operaciones sin pareja o con varias parejas quedan fuera.
+### Descargar las inconsistencias
+
+Pulsa **Descargar inconsistencias (631)** y elige dónde guardar el TXT. El botón se habilita cuando el cruce encuentra al menos una inconsistencia.
+
+Si un contrato tiene tres campos en rojo, en el TXT aparece una sola vez la fila completa del 631, con sus valores originales. El archivo conserva el orden de entrada e incluye todas las operaciones con inconsistencias, incluso si tienes seleccionado el filtro **Coincidencias**.
+
+Los registros **sin pareja** y **sin pareja única** quedan fuera de la descarga porque no se pudieron comparar.
 
 ### Qué se compara
 
@@ -39,9 +37,17 @@ La provisión previa y la mora previa se calculan con las obligaciones anteriore
 1. Abre la pestaña **Generar archivo 631** y selecciona el 536.
 2. Pulsa **Generar 631** y elige dónde guardar el TXT.
 
-El TXT contiene 64 campos separados por punto y coma. Cada fila representa un contrato reportado (campo 4 igual a 2). El campo 19 indica si fue modificado o reestructurado. La oficina lleva el prefijo de entidad `00` seguido de los seis primeros caracteres del contrato del 536.
+El TXT contiene 64 campos separados por punto y coma. Cada fila representa un contrato reportado (campo 4 igual a 2). El campo 19 indica si fue modificado o reestructurado. El campo 2 reúne la entidad y la oficina. Se forma con `00` y los seis primeros caracteres del contrato del 536.
 
-Los campos 29 a 33 y 41 conservan los valores previos reportados para el contrato. Si hubo varias obligaciones anteriores, el 536 solo permite recuperar el resultado conjunto. El archivo generado es parcial. Los saldos previos de cada obligación y los componentes de las provisiones quedan vacíos.
+Los campos 29 a 33 contienen la mora, la calificación, el tipo de tasa, los puntos de tasa y el plazo previos. El campo 41 corresponde a la altura de vida del crédito al formalizar. Si hubo varias obligaciones anteriores, el 536 solo permite recuperar el resultado conjunto. Por eso el 631 generado es parcial. Los saldos previos de cada obligación y los componentes de las provisiones quedan vacíos.
+
+## Ejecutar desde el código fuente
+
+Requiere Python 3.12 con Tkinter. Ejecuta el siguiente comando desde la carpeta del proyecto.
+
+```sh
+python app.py
+```
 
 ## Publicar una nueva versión en GitHub
 
