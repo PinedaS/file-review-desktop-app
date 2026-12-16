@@ -8,7 +8,7 @@ from threading import Thread
 from tkinter import filedialog, ttk
 from tkinter.font import nametofont
 
-from generate_631 import GenerationError, generate_631
+from generate_631 import GenerationError, export_inconsistencies, generate_631
 from record_comparison import Comparison, Operation, compare_operations
 
 FORMAT_631_SLOT = 0
@@ -193,7 +193,7 @@ class FileSelectionApp(ttk.Frame):
         self.status = tk.StringVar()
         self.file_buttons: list[ttk.Button] = []
         self.validation_running = False
-        self.validation_result: SimpleQueue[Comparison | str] = SimpleQueue()
+        self.validation_result: SimpleQueue[Comparison | str | None] = SimpleQueue()
         self.all_operations: list[Operation] = []
         self.operations: list[Operation] = []
         self.row_offsets = [0]
@@ -247,6 +247,12 @@ class FileSelectionApp(ttk.Frame):
         results_panel.rowconfigure(2, weight=1)
         summary_panel = ttk.Frame(results_panel)
         summary_panel.grid(row=0, column=0, columnspan=2, sticky='ew', pady=(0, 4))
+        self.export_button = ttk.Button(
+            summary_panel,
+            text='Descargar inconsistencias (631)',
+            command=self.save_inconsistencies,
+        )
+        self.export_button.pack(side='right')
         ttk.Label(summary_panel, textvariable=self.summary, wraplength=585).pack(
             anchor='w'
         )
@@ -393,6 +399,16 @@ class FileSelectionApp(ttk.Frame):
     def read_validation(self, path_631: Path, path_536: Path) -> None:
         try:
             with path_631.open('rb') as source_631, path_536.open('rb') as source_536:
+                header = source_631.peek(48)[:48]
+                sample = source_536.peek(8192).split(b'\n', 1)[0].rstrip(b'\r')
+                if (
+                    header[:8].isdigit()
+                    and header[8:9] == b'1'
+                    and b';' not in header
+                    and len(sample.removesuffix(b';').split(b';')) == 64
+                ):
+                    self.validation_result.put(None)
+                    return
                 report = compare_operations(source_631, source_536)
         except OSError:
             self.validation_result.put(
@@ -400,6 +416,97 @@ class FileSelectionApp(ttk.Frame):
             )
         else:
             self.validation_result.put(report)
+
+    def show_swap_dialog(self) -> None:
+        dialog = tk.Toplevel(self.window, bg='white')
+        dialog.withdraw()
+        dialog.title('Archivos invertidos')
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        body = tk.Frame(dialog, bg='white', padx=22, pady=20)
+        body.pack(fill='both', expand=True)
+        icon = tk.Canvas(body, width=44, height=44, bg='white', highlightthickness=0)
+        icon.grid(row=0, column=0, rowspan=2, padx=(0, 16), sticky='n')
+        icon.create_polygon(22, 2, 43, 40, 1, 40, fill='#ffcc49', outline='#b67800')
+        icon.create_text(
+            22, 26, text='!', font=('Segoe UI', 17, 'bold'), fill='#493300'
+        )
+
+        def label(row, text, bold=False, column=1, span=2, padding=0):
+            size = 14 if row == 0 else 10
+            tk.Label(
+                body,
+                text=text,
+                bg='white',
+                fg='#1b2532',
+                justify='left',
+                font=('Segoe UI', size, 'bold' if bold else 'normal'),
+                wraplength=320 if column == 2 else 440,
+            ).grid(
+                row=row, column=column, columnspan=span, sticky='w', pady=(padding, 0)
+            )
+
+        label(0, 'Los archivos están invertidos', bold=True)
+        label(1, 'Seleccionaste el 536 en el lugar del 631 y viceversa.', padding=5)
+        for index, title in enumerate(('Archivo 631', 'Archivo 536')):
+            padding = 12 if index == 0 else 0
+            label(index + 2, title, bold=True, span=1, padding=padding)
+            label(
+                index + 2,
+                self.file_names[index].get(),
+                column=2,
+                span=1,
+                padding=padding,
+            )
+        label(4, '¿Quieres intercambiarlos y continuar con el cruce?', padding=14)
+
+        def swap():
+            dialog.destroy()
+            self.selected_paths.reverse()
+            for name, path in zip(self.file_names, self.selected_paths):
+                name.set(path.name)
+            self.validate_selected_file()
+
+        footer = tk.Frame(dialog, bg='#f3f4f6', padx=20, pady=12)
+        footer.pack(fill='x')
+        confirm = tk.Button(
+            footer,
+            text='Intercambiar y cruzar',
+            command=swap,
+            bg='#0067c0',
+            fg='white',
+            activebackground='#00539b',
+            activeforeground='white',
+            relief='flat',
+            padx=16,
+            pady=5,
+        )
+        confirm.pack(side='right')
+        tk.Button(
+            footer,
+            text='Cancelar',
+            command=dialog.destroy,
+            bg='white',
+            relief='flat',
+            padx=16,
+            pady=5,
+        ).pack(side='right', padx=10)
+        dialog.bind('<Escape>', lambda _: dialog.destroy())
+        for button in footer.winfo_children():
+            button.bind('<Return>', lambda event: event.widget.invoke())
+        dialog.update_idletasks()
+        x = (
+            self.window.winfo_rootx()
+            + (self.window.winfo_width() - dialog.winfo_reqwidth()) // 2
+        )
+        y = (
+            self.window.winfo_rooty()
+            + (self.window.winfo_height() - dialog.winfo_reqheight()) // 2
+        )
+        dialog.geometry(f'+{x}+{y}')
+        dialog.deiconify()
+        dialog.grab_set()
+        confirm.focus_set()
 
     def poll_validation(self) -> None:
         try:
@@ -410,11 +517,18 @@ class FileSelectionApp(ttk.Frame):
 
         self.validation_running = False
         self.update_controls()
+        if report is None:
+            self.status.set('Revisa el orden de los archivos.')
+            self.show_swap_dialog()
+            return
         if isinstance(report, str):
             self.status.set('No se pudo completar el cruce.')
             self.summary.set(report)
             return
 
+        self.inconsistent_rows = report.inconsistent_rows
+        if self.inconsistent_rows:
+            self.export_button.configure(state='normal')
         self.all_operations = sorted(
             report.operations, key=lambda item: not item.differences
         )
@@ -439,6 +553,30 @@ class FileSelectionApp(ttk.Frame):
         if self.all_operations:
             self.result_filter.configure(state='readonly')
             self.filter_rows()
+
+    def save_inconsistencies(self) -> None:
+        if not self.inconsistent_rows:
+            return
+        filename = filedialog.asksaveasfilename(
+            parent=self.window,
+            title='Guardar inconsistencias del 631',
+            initialfile='Inconsistencias_631.txt',
+            defaultextension='.txt',
+            filetypes=[('Archivo TXT', '*.txt')],
+        )
+        if not filename:
+            return
+        try:
+            sources = [path for path in self.selected_paths if path is not None]
+            export_inconsistencies(self.inconsistent_rows, Path(filename), sources)
+        except GenerationError as error:
+            self.status.set(str(error))
+        except OSError:
+            self.status.set('No se pudo guardar el archivo de inconsistencias.')
+        else:
+            self.status.set(
+                f'631 guardado · {len(self.inconsistent_rows):,} registros.'
+            )
 
     def filter_rows(self) -> None:
         selection = self.result_filter.current()
@@ -469,6 +607,8 @@ class FileSelectionApp(ttk.Frame):
             self.status.set('Sin registros para este filtro.')
 
     def clear_results(self) -> None:
+        self.inconsistent_rows = {}
+        self.export_button.configure(state='disabled')
         self.result_filter.current(0)
         self.result_filter.configure(state='disabled')
         self.all_operations = []

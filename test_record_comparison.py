@@ -56,6 +56,7 @@ class OperationComparisonTests(unittest.TestCase):
         )
         self.assertFalse(modified.fields[0].matches)
         self.assertTrue(restructured.fields[0].matches)
+        self.assertEqual(result.inconsistent_rows, {0: row_631(b'00000')})
 
     def test_keeps_repeated_operation_numbers_separate_by_office(self) -> None:
         other_office = b'01000013'
@@ -97,6 +98,7 @@ class OperationComparisonTests(unittest.TestCase):
         result = compare_operations(BytesIO(row_631(b'00000')), file_536(section))
         operation = result.operations[0]
         self.assertEqual(operation.differences, 3)
+        self.assertEqual(result.inconsistent_rows, {0: row_631(b'00000')})
         self.assertEqual(
             [(item.rule.output_column, item.matches) for item in operation.fields],
             [(4, False), (5, False), (17, False), (6, True), (7, True)],
