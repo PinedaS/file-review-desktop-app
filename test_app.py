@@ -1,6 +1,7 @@
 import tkinter as tk
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app import FileSelectionApp, format_value
@@ -18,6 +19,39 @@ class FileSelectionTests(unittest.TestCase):
     def choose_file(self, slot: int, path: str) -> None:
         with patch('app.filedialog.askopenfilename', return_value=path):
             self.app.select_file(slot)
+
+    def test_warns_when_inputs_are_reversed_regardless_of_name(self) -> None:
+        with TemporaryDirectory() as directory:
+            first = Path(directory) / '631.txt'
+            second = Path(directory) / '536.txt'
+            first.write_bytes(b'000000011'.ljust(48, b'0'))
+            second.write_bytes(b';'.join([b'0'] * 64))
+            self.choose_file(0, str(first))
+            self.choose_file(1, str(second))
+            with patch('app.compare_operations') as compare:
+                self.app.read_validation(first, second)
+                compare.assert_not_called()
+                self.app.poll_validation()
+                dialog = self.window.grab_current()
+                self.assertEqual(dialog.title(), 'Archivos invertidos')
+                footer = dialog.winfo_children()[-1]
+                buttons = {b['text']: b for b in footer.winfo_children()}
+                buttons['Cancelar'].invoke()
+                self.assertEqual(self.app.selected_paths, [first, second])
+                self.assertIsNone(self.window.grab_current())
+                self.app.read_validation(first, second)
+                self.app.poll_validation()
+                footer = self.window.grab_current().winfo_children()[-1]
+                buttons = {b['text']: b for b in footer.winfo_children()}
+                with patch.object(self.app, 'validate_selected_file') as retry:
+                    buttons['Intercambiar y cruzar'].invoke()
+                    retry.assert_called_once_with()
+                self.assertEqual(self.app.selected_paths, [second, first])
+                self.assertEqual(
+                    [v.get() for v in self.app.file_names], [second.name, first.name]
+                )
+                self.app.read_validation(second, first)
+                compare.assert_called_once()
 
     def test_starts_empty_with_validation_disabled(self) -> None:
         self.assertEqual(self.app.selected_paths, [None, None])

@@ -7,6 +7,8 @@ from record_comparison import OUTPUT_FIELDS, read_536_sections
 
 GOF_FIELDS = 64
 OFFICE_PREFIX = b'00'
+# Prior values are reported per contract, even when several loans contributed.
+PRIOR_POSITIONS = {16: 29, 24: 30, 29: 41, 30: 31, 31: 32, 34: 33}
 FIELD_WIDTHS = {
     7: 2,
     8: 17,
@@ -15,9 +17,15 @@ FIELD_WIDTHS = {
     11: 3,
     18: 1,
     21: 2,
+    29: 5,
+    30: 1,
+    31: 1,
+    32: 4,
+    33: 5,
     34: 17,
     35: 17,
     40: 1,
+    41: 3,
     42: 1,
     43: 4,
     44: 5,
@@ -57,16 +65,13 @@ def _gof_row(
     cutoff: bytes,
 ) -> bytes:
     row = [b''] * GOF_FIELDS
-    row[1:4] = [OFFICE_PREFIX + contract[:6], contract[-10:], group[1:2]]
+    row[1:4] = [OFFICE_PREFIX + contract[:6], contract[-10:], b'2']
+    row[18] = group[1:2]
     row[11:13] = [document[:1], document[1:]]
     row[45] = cutoff
     for column, rule in OUTPUT_FIELDS.items():
-        position = rule.input_position
-        if (
-            position is None
-            or rule.prior
-            or (group[:2] == b'01' and position not in (9, 11, 18))
-        ):
+        position = PRIOR_POSITIONS.get(rule.output_column, rule.input_position)
+        if position is None or rule.prior:
             continue
         value = fields.get(column)
         if rule.kind == 'date' and isinstance(value, bytes):

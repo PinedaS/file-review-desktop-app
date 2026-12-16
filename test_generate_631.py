@@ -47,7 +47,7 @@ class Generate631Tests(unittest.TestCase):
         ]
         self.assertEqual(len(modified), 64)
         self.assertEqual(len(restructured), 64)
-        self.assertEqual(modified[1:4], [b'00123456', b'0000000123', b'1'])
+        self.assertEqual(modified[1:4], [b'00123456', b'0000000123', b'2'])
         self.assertEqual(restructured[3], b'2')
         self.assertEqual(restructured[11:13], [b'1', b'000000000123'])
         self.assertEqual(restructured[45], b'30/04/2024')
@@ -55,8 +55,39 @@ class Generate631Tests(unittest.TestCase):
         self.assertEqual(restructured[33], b'00000000000123456')
         self.assertEqual(restructured[59], b'00002')
         self.assertEqual(restructured[10], b'003')
-        self.assertEqual(modified[59], b'')
+        self.assertEqual(modified[59], b'00008')
+        self.assertEqual((modified[18], restructured[18]), (b'1', b'2'))
         self.assertEqual(restructured[22], b'')
+
+    def test_exports_prior_values_without_splitting_provisions(self) -> None:
+        values = {
+            b'13': b'00000000000001.00',
+            b'14': b'00000000000002.00',
+            b'15': b'00000000000003.00',
+            b'16': b'00000000000000028',
+            b'24': b'00000000000000003',
+            b'29': b'00000000000000017',
+            b'30': b'00000000000000007',
+            b'31': b'00000000000017.99',
+            b'34': b'00000000000000036',
+        }
+        total = len(values) + 4
+        records = [
+            header(total),
+            (b'0000000241000000000123').ljust(31),
+            _detail(3, b'01', b'01001', b'123456000000000123'),
+        ]
+        for column, value in values.items():
+            records.append(_detail(len(records) + 1, column, b'01001', value))
+        records.append(record(total, b'6', 9))
+        self.source.write_bytes(b'\n'.join(records))
+        self.assertEqual(generate_631(self.source, self.destination), 1)
+        row = self.destination.read_bytes().strip().removesuffix(b';').split(b';')
+        self.assertEqual(len(row), 64)
+        self.assertEqual(row[28:33], [b'00028', b'3', b'7', b'1799', b'00036'])
+        self.assertEqual(row[40], b'017')
+        for position in (26, 27, 37, 38, 39, 50, 51):
+            self.assertEqual(row[position - 1], b'')
 
     def test_keeps_existing_destination_if_source_is_invalid(self) -> None:
         self.source.write_bytes(b'not-a-536')

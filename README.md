@@ -17,7 +17,7 @@ python app.py
 ## Comparar operaciones
 
 1. Carga el 631 y el 536 del mismo corte.
-2. Pulsa **Cruzar 631 y 536**.
+2. Pulsa **Cruzar 631 y 536**. Si los archivos están invertidos, pulsa **Intercambiar y cruzar** para corregir el orden y continuar. **Cancelar** conserva la selección original.
 3. En **Mostrar**, elige **Inconsistencias** para ver las filas rojas o **Coincidencias** para ver las verdes. **Todos** recupera la tabla completa.
 
 Usa **Buscar** para localizar un contrato de 10 dígitos dentro del filtro seleccionado. Si el número se repite, revisa la identificación y los 4 dígitos de la oficina. El resumen cuenta las operaciones del cruce completo.
@@ -37,9 +37,9 @@ La provisión previa y la mora previa se calculan con las obligaciones anteriore
 1. Abre la pestaña **Generar archivo 631** y selecciona el 536.
 2. Pulsa **Generar 631** y elige dónde guardar el TXT.
 
-El resultado es un 631 parcial de 64 campos separados por punto y coma. Se completan los campos que se pueden reconstruir con el mapeo disponible. Los demás quedan vacíos.
+El TXT contiene 64 campos separados por punto y coma. Cada fila representa un contrato reportado (campo 4 igual a 2). El campo 19 indica si fue modificado o reestructurado. La oficina lleva el prefijo de entidad `00` seguido de los seis primeros caracteres del contrato del 536.
 
-El prefijo de oficina se completa con `00`, el que traen los dos archivos 631 de referencia. Los importes de saldo previo y provisiones quedan vacíos porque el 536 no permite reconstruir con certeza sus valores en el 631.
+Los campos 29 a 33 y 41 conservan los valores previos reportados para el contrato. Si hubo varias obligaciones anteriores, el 536 solo permite recuperar el resultado conjunto. El archivo generado es parcial. Los saldos previos de cada obligación y los componentes de las provisiones quedan vacíos.
 
 ## Publicar una nueva versión en GitHub
 
