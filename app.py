@@ -8,7 +8,7 @@ from threading import Thread
 from tkinter import filedialog, ttk
 from tkinter.font import nametofont
 
-from generate_631 import GenerationError, generate_631
+from generate_631 import GenerationError, export_inconsistencies, generate_631
 from record_comparison import Comparison, Operation, compare_operations
 
 FORMAT_631_SLOT = 0
@@ -247,6 +247,12 @@ class FileSelectionApp(ttk.Frame):
         results_panel.rowconfigure(2, weight=1)
         summary_panel = ttk.Frame(results_panel)
         summary_panel.grid(row=0, column=0, columnspan=2, sticky='ew', pady=(0, 4))
+        self.export_button = ttk.Button(
+            summary_panel,
+            text='Descargar inconsistencias (631)',
+            command=self.save_inconsistencies,
+        )
+        self.export_button.pack(side='right')
         ttk.Label(summary_panel, textvariable=self.summary, wraplength=585).pack(
             anchor='w'
         )
@@ -520,6 +526,9 @@ class FileSelectionApp(ttk.Frame):
             self.summary.set(report)
             return
 
+        self.inconsistent_rows = report.inconsistent_rows
+        if self.inconsistent_rows:
+            self.export_button.configure(state='normal')
         self.all_operations = sorted(
             report.operations, key=lambda item: not item.differences
         )
@@ -544,6 +553,30 @@ class FileSelectionApp(ttk.Frame):
         if self.all_operations:
             self.result_filter.configure(state='readonly')
             self.filter_rows()
+
+    def save_inconsistencies(self) -> None:
+        if not self.inconsistent_rows:
+            return
+        filename = filedialog.asksaveasfilename(
+            parent=self.window,
+            title='Guardar inconsistencias del 631',
+            initialfile='Inconsistencias_631.txt',
+            defaultextension='.txt',
+            filetypes=[('Archivo TXT', '*.txt')],
+        )
+        if not filename:
+            return
+        try:
+            sources = [path for path in self.selected_paths if path is not None]
+            export_inconsistencies(self.inconsistent_rows, Path(filename), sources)
+        except GenerationError as error:
+            self.status.set(str(error))
+        except OSError:
+            self.status.set('No se pudo guardar el archivo de inconsistencias.')
+        else:
+            self.status.set(
+                f'631 guardado · {len(self.inconsistent_rows):,} registros.'
+            )
 
     def filter_rows(self) -> None:
         selection = self.result_filter.current()
@@ -574,6 +607,8 @@ class FileSelectionApp(ttk.Frame):
             self.status.set('Sin registros para este filtro.')
 
     def clear_results(self) -> None:
+        self.inconsistent_rows = {}
+        self.export_button.configure(state='disabled')
         self.result_filter.current(0)
         self.result_filter.configure(state='disabled')
         self.all_operations = []

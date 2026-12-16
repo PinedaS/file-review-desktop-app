@@ -1,6 +1,9 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import BinaryIO
 
 from format_536 import validate_536
 from record_comparison import OUTPUT_FIELDS, read_536_sections
@@ -84,51 +87,65 @@ def _gof_row(
     return b';'.join(row) + b';\r\n'
 
 
-def generate_631(source: Path, destination: Path) -> int:
-    if source.resolve() == destination.resolve() or (
-        destination.exists() and source.samefile(destination)
-    ):
-        raise GenerationError('Elige un archivo distinto al 536 de origen.')
+@contextmanager
+def _output_file(destination: Path, sources: list[Path]) -> Iterator[BinaryIO]:
+    for source in sources:
+        if source.resolve() == destination.resolve() or (
+            destination.exists() and source.samefile(destination)
+        ):
+            raise GenerationError('Elige un archivo distinto a los archivos de origen.')
     if destination.suffix.lower() != '.txt':
         raise GenerationError('Guarda el 631 con la extensión .txt.')
-
     temporary = None
-    written = 0
     try:
-        with source.open('rb') as input_file:
-            validation = validate_536(input_file)
-            if validation.issue_count:
-                raise GenerationError('El archivo no tiene la estructura de un 536.')
-            input_file.seek(0)
-            cutoff = _format_date(input_file.readline()[17:25], b'/')
-            with NamedTemporaryFile(
-                mode='wb', dir=destination.parent, suffix='.tmp', delete=False
-            ) as output_file:
-                temporary = Path(output_file.name)
-                for document, group, fields in read_536_sections(input_file):
-                    contract = fields.get(b'01')
-                    if not (
-                        len(document) == 13
-                        and document.isalnum()
-                        and len(group) == 5
-                        and group[:2] in (b'01', b'02')
-                        and group[2:].isdigit()
-                        and isinstance(contract, bytes)
-                        and len(contract) == 18
-                        and contract.isalnum()
-                        and contract[6:8] == b'00'
-                    ):
-                        continue
-                    output_file.write(
-                        _gof_row(document, group, contract, fields, cutoff)
-                    )
-                    written += 1
-        if not written:
-            raise GenerationError(
-                'El 536 no contiene operaciones que se puedan generar.'
-            )
+        with NamedTemporaryFile(
+            mode='wb', dir=destination.parent, suffix='.tmp', delete=False
+        ) as output_file:
+            temporary = Path(output_file.name)
+            yield output_file
         temporary.replace(destination)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def export_inconsistencies(
+    rows: dict[int, bytes], destination: Path, sources: list[Path]
+) -> None:
+    if not rows:
+        raise GenerationError('Sin inconsistencias para descargar.')
+    with _output_file(destination, sources) as output:
+        for line in sorted(rows):
+            output.write(rows[line] + b'\r\n')
+
+
+def generate_631(source: Path, destination: Path) -> int:
+    written = 0
+    with source.open('rb') as input_file:
+        validation = validate_536(input_file)
+        if validation.issue_count:
+            raise GenerationError('El archivo no tiene la estructura de un 536.')
+        input_file.seek(0)
+        cutoff = _format_date(input_file.readline()[17:25], b'/')
+        with _output_file(destination, [source]) as output_file:
+            for document, group, fields in read_536_sections(input_file):
+                contract = fields.get(b'01')
+                if not (
+                    len(document) == 13
+                    and document.isalnum()
+                    and len(group) == 5
+                    and group[:2] in (b'01', b'02')
+                    and group[2:].isdigit()
+                    and isinstance(contract, bytes)
+                    and len(contract) == 18
+                    and contract.isalnum()
+                    and contract[6:8] == b'00'
+                ):
+                    continue
+                output_file.write(_gof_row(document, group, contract, fields, cutoff))
+                written += 1
+            if not written:
+                raise GenerationError(
+                    'El 536 no contiene operaciones que se puedan generar.'
+                )
     return written

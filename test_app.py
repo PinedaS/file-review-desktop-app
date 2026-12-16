@@ -53,6 +53,29 @@ class FileSelectionTests(unittest.TestCase):
                 self.app.read_validation(second, first)
                 compare.assert_called_once()
 
+    def test_export_preserves_order_and_protects_both_inputs(self) -> None:
+        with TemporaryDirectory() as directory:
+            paths = [Path(directory) / name for name in ('631.txt', '536.txt')]
+            for index, path in enumerate(paths):
+                path.write_bytes(b'original')
+                self.choose_file(index, str(path))
+            self.assertTrue(self.app.export_button.instate(['disabled']))
+            self.app.validation_result.put(
+                Comparison(inconsistent_rows={4: b'02;003;', 1: b'01;002'})
+            )
+            self.app.poll_validation()
+            self.assertTrue(self.app.export_button.instate(['!disabled']))
+            for path in paths:
+                with patch('app.filedialog.asksaveasfilename', return_value=str(path)):
+                    self.app.export_button.invoke()
+                self.assertEqual(path.read_bytes(), b'original')
+            output = Path(directory) / 'out.txt'
+            with patch('app.filedialog.asksaveasfilename', return_value=str(output)):
+                self.app.export_button.invoke()
+            self.assertEqual(output.read_bytes(), b'01;002\r\n02;003;\r\n')
+            self.app.clear_file(0)
+            self.assertTrue(self.app.export_button.instate(['disabled']))
+
     def test_starts_empty_with_validation_disabled(self) -> None:
         self.assertEqual(self.app.selected_paths, [None, None])
         self.assertEqual([name.get() for name in self.app.file_names], ['', ''])

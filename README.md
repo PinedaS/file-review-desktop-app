@@ -22,6 +22,8 @@ python app.py
 
 Usa **Buscar** para localizar un contrato de 10 dígitos dentro del filtro seleccionado. Si el número se repite, revisa la identificación y los 4 dígitos de la oficina. El resumen cuenta las operaciones del cruce completo.
 
+Pulsa **Descargar inconsistencias (631)** para guardar las filas originales de las operaciones con algún campo en rojo. El TXT conserva el orden del 631 y contiene cada fila afectada una sola vez, independientemente del filtro visible. Las operaciones sin pareja o con varias parejas quedan fuera.
+
 ### Qué se compara
 
 El cruce busca el mismo documento, contrato y unidad de captura. Si encuentra una sola pareja, compara los campos que reconoce para esa unidad y que vienen en los dos archivos.

@@ -96,6 +96,8 @@ class Operation:
 
 @dataclass(frozen=True, slots=True)
 class InputCredit:
+    line: int
+    raw: bytes = field(repr=False)
     office: bytes
     values: tuple[Value, ...]
 
@@ -107,6 +109,7 @@ class Comparison:
     ambiguous: int = 0
     incomplete_536: int = 0
     invalid_631: int = 0
+    inconsistent_rows: dict[int, bytes] = field(default_factory=dict, repr=False)
 
 
 def _records(source: BinaryIO, limit: int) -> Iterator[bytes]:
@@ -231,7 +234,7 @@ def _index_631(
 ) -> tuple[dict[CreditKey, list[InputCredit]], dict[bytes, set[bytes]]]:
     credits: dict[CreditKey, list[InputCredit]] = defaultdict(list)
     contracts: dict[bytes, set[bytes]] = defaultdict(set)
-    for record in _records(source, 8192):
+    for line, record in enumerate(_records(source, 8192)):
         fields = record.removesuffix(b';').split(b';')
         if len(fields) != 64:
             result.invalid_631 += 1
@@ -257,7 +260,9 @@ def _index_631(
         )
         if any(value is None for value in values):
             result.invalid_631 += 1
-        credits[document, contract, unit].append(InputCredit(office, values))
+        credits[document, contract, unit].append(
+            InputCredit(line, record, office, values)
+        )
         contracts[document].add(contract)
     return credits, contracts
 
@@ -360,6 +365,8 @@ def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison
             if value_536 is not None and value_631 is not None:
                 rows.append(FieldComparison(rule, value_536, value_631))
         if rows:
+            if any(not row.matches for row in rows):
+                result.inconsistent_rows[candidate.line] = candidate.raw
             result.operations.append(
                 Operation(
                     contract[-10:].decode(),
