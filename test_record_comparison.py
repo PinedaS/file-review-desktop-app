@@ -111,6 +111,56 @@ class OperationComparisonTests(unittest.TestCase):
             [17, 6, 7],
         )
 
+    def test_compares_child_and_prior_contract_fields(self) -> None:
+        def source_row(role, account, values):
+            fields = row_631(b'00000', role, account=account).split(b';')
+            fields[4] = b'15-05-2024'
+            fields[18] = b'2'
+            for position, value in values.items():
+                fields[position - 1] = str(value).encode()
+            return b';'.join(fields)
+
+        child = source_row(
+            b'2', ACCOUNT, {11: 3, 37: 100, 38: 20, 39: 5, 50: 200, 51: 30, 52: 90}
+        )
+        first = source_row(b'1', ACCOUNT, {23: 100, 26: 10, 27: 2, 29: 20, 30: 2})
+        second = source_row(
+            b'1',
+            b'0000000099',
+            {23: 200, 26: 30, 27: 4, 29: 5, 30: 4, 41: 6, 31: 7, 32: 125, 33: 36},
+        )
+        expected = {
+            13: 46,
+            14: 125,
+            15: 230,
+            16: 20,
+            23: 3,
+            24: 2,
+            29: 6,
+            30: 7,
+            31: 125,
+            34: 36,
+        }
+        details = [section_536(0, b'02')]
+        for column, value in expected.items():
+            raw = f'{value:017}'
+            if column in (13, 14, 15, 31):
+                raw = f'{value // 100:014}.{value % 100:02}'
+            details.append(f'000000005536{column}02001+{raw}'.encode())
+        source = BytesIO(b'\n'.join([child, first, second]))
+        report = compare_operations(source, file_536(*details))
+        rows = report.operations[0].fields
+        self.assertEqual(
+            {r.rule.output_column: r.value_631 for r in rows}, {17: 0, **expected}
+        )
+        self.assertTrue(all(r.matches for r in rows))
+
+        report = compare_operations(BytesIO(child), file_536(*details))
+        self.assertEqual(
+            [r.rule.output_column for r in report.operations[0].fields],
+            [17, 14, 15, 23],
+        )
+
     def test_excludes_duplicates_in_either_file(self) -> None:
         source = BytesIO(b'\n'.join([row_631(b'00001'), row_631(b'00002')]))
         result = compare_operations(source, file_536(section_536(7)))
