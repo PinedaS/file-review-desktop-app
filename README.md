@@ -18,7 +18,9 @@ python app.py
 
 1. Carga el 631 y el 536 del mismo corte.
 2. Pulsa **Cruzar 631 y 536**.
-3. Recorre la tabla o usa **Buscar** para ir a un número de operación. El verde indica que los valores coinciden y el rojo que son distintos.
+3. En **Mostrar**, elige **Inconsistencias** para ver las filas rojas o **Coincidencias** para ver las verdes. **Todos** recupera la tabla completa.
+
+Usa **Buscar** para localizar una operación dentro del filtro seleccionado. Si el número se repite, revisa la cédula y la oficina para distinguir los créditos. El resumen cuenta las operaciones del cruce completo.
 
 ### Qué se compara
 
@@ -33,7 +35,7 @@ Los saldos previos se comparan como referencia cuando el deudor tiene una sola o
 
 El resultado es un 631 parcial de 64 campos separados por punto y coma. Se completan los campos que se pueden reconstruir con el mapeo disponible. Los demás quedan vacíos.
 
-El prefijo de oficina se completa con `00`, el que traen los dos GOF de referencia. Los importes de saldo previo y provisiones quedan vacíos porque el 536 no permite reconstruir con certeza sus valores en el GOF.
+El prefijo de oficina se completa con `00`, el que traen los dos archivos 631 de referencia. Los importes de saldo previo y provisiones quedan vacíos porque el 536 no permite reconstruir con certeza sus valores en el 631.
 
 ## Publicar una nueva versión en GitHub
 

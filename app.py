@@ -1,5 +1,6 @@
 import tkinter as tk
 from bisect import bisect_right
+from dataclasses import replace
 from itertools import accumulate
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -193,6 +194,7 @@ class FileSelectionApp(ttk.Frame):
         self.file_buttons: list[ttk.Button] = []
         self.validation_running = False
         self.validation_result: SimpleQueue[Comparison | str] = SimpleQueue()
+        self.all_operations: list[Operation] = []
         self.operations: list[Operation] = []
         self.row_offsets = [0]
         self.top_row = 0
@@ -274,30 +276,45 @@ class FileSelectionApp(ttk.Frame):
             navigation, text='Buscar', command=self.find_operation
         )
         self.search_button.pack(side='left', padx=5)
+        ttk.Label(navigation, text='Mostrar').pack(side='left', padx=(12, 5))
+        self.result_filter = ttk.Combobox(
+            navigation, values=('Todos', 'Inconsistencias', 'Coincidencias'), width=19
+        )
+        self.result_filter.pack(side='left')
+        self.result_filter.bind('<<ComboboxSelected>>', lambda _: self.filter_rows())
         self.row_height = max(
             20, nametofont('TkDefaultFont', root=window).metrics('linespace') + 4
         )
         ttk.Style(window).configure('Comparison.Treeview', rowheight=self.row_height)
         self.results = ttk.Treeview(
             results_panel,
-            columns=('operation', 'field', 'value_536', 'value_631'),
+            columns=(
+                'operation',
+                'document',
+                'office',
+                'field',
+                'value_536',
+                'value_631',
+            ),
             style='Comparison.Treeview',
             show='headings',
             selectmode='none',
             height=8,
         )
-        for column, text, width in (
-            ('operation', 'Operación', 115),
-            ('field', 'Campo comparado', 275),
-            ('value_536', 'Valor en el 536', 155),
-            ('value_631', 'Valor en el 631', 155),
+        for column, text, width, minwidth, anchor in (
+            ('operation', 'Operación', 103, 90, 'w'),
+            ('document', 'Cédula', 118, 101, 'w'),
+            ('office', 'Oficina', 85, 73, 'w'),
+            ('field', 'Campo comparado', 245, 152, 'w'),
+            ('value_536', 'Valor en el 536', 137, 105, 'e'),
+            ('value_631', 'Valor en el 631', 137, 105, 'e'),
         ):
             self.results.heading(column, text=text)
             self.results.column(
                 column,
                 width=width,
-                minwidth=105,
-                anchor='w' if column in ('operation', 'field') else 'e',
+                minwidth=minwidth,
+                anchor=anchor,
             )
         self.results.tag_configure('match', background='#a4efa5', foreground='#122b13')
         self.results.tag_configure(
@@ -398,18 +415,17 @@ class FileSelectionApp(ttk.Frame):
             self.summary.set(report)
             return
 
-        self.operations = sorted(
+        self.all_operations = sorted(
             report.operations, key=lambda item: not item.differences
         )
-        self.row_offsets = list(
-            accumulate((len(item.fields) for item in self.operations), initial=0)
-        )
-        differences = sum(bool(operation.differences) for operation in self.operations)
+        differences = sum(bool(item.differences) for item in self.all_operations)
         self.status.set(
-            'Cruce completado.' if self.operations else 'Sin operaciones comparables.'
+            'Cruce completado.'
+            if self.all_operations
+            else 'Sin operaciones comparables.'
         )
         self.summary.set(
-            f'{len(self.operations):,} comparadas · {differences:,} con diferencias'
+            f'{len(self.all_operations):,} comparadas · {differences:,} con inconsistencias'
         )
         self.pair_counts[0].set(f'{report.unmatched:,} sin pareja')
         self.pair_counts[1].set(f'{report.ambiguous:,} sin pareja única')
@@ -420,12 +436,42 @@ class FileSelectionApp(ttk.Frame):
                 + f'\nDatos incompletos: {report.incomplete_536:,} en el 536, '
                 f'{report.invalid_631:,} en el 631'
             )
+        if self.all_operations:
+            self.result_filter.configure(state='readonly')
+            self.filter_rows()
+
+    def filter_rows(self) -> None:
+        selection = self.result_filter.current()
+        self.operations = self.all_operations
+        if selection:
+            show_matches = selection == 2
+            self.operations = []
+            for operation in self.all_operations:
+                fields = tuple(
+                    row for row in operation.fields if row.matches == show_matches
+                )
+                if fields:
+                    self.operations.append(replace(operation, fields=fields))
+
+        self.row_offsets = list(
+            accumulate((len(item.fields) for item in self.operations), initial=0)
+        )
+        self.top_row = self.wheel_delta = 0
+        state = 'normal' if self.operations else 'disabled'
+        self.operation_entry.configure(state=state)
+        self.search_button.configure(state=state)
         if self.operations:
-            self.operation_entry.configure(state='normal')
-            self.search_button.configure(state='normal')
+            self.status.set('Cruce completado.')
             self.show_rows(0)
+        else:
+            self.results.delete(*self.results.get_children())
+            self.scrollbar.set(0, 1)
+            self.status.set('Sin registros para este filtro.')
 
     def clear_results(self) -> None:
+        self.result_filter.current(0)
+        self.result_filter.configure(state='disabled')
+        self.all_operations = []
         self.operations = []
         self.row_offsets = [0]
         self.top_row = self.wheel_delta = 0
@@ -447,7 +493,7 @@ class FileSelectionApp(ttk.Frame):
             if query in (operation.number, operation.contract)
         ]
         if not matches:
-            self.status.set('No se encontró la operación entre las comparadas.')
+            self.status.set('La operación no aparece en los resultados visibles.')
             return
         self.status.set('Cruce completado.')
         self.show_rows(next((row for row in matches if row > self.top_row), matches[0]))
@@ -499,6 +545,8 @@ class FileSelectionApp(ttk.Frame):
                     'end',
                     values=(
                         operation.number,
+                        operation.document_number,
+                        operation.office,
                         f'{symbol} {row.rule.label}',
                         format_value(row.value_536, row.rule.kind),
                         format_value(row.value_631, row.rule.kind),

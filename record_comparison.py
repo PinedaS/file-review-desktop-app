@@ -70,10 +70,18 @@ class Operation:
     unit: str
     subaccount: str
     fields: tuple[FieldComparison, ...]
+    document_number: str
+    office: str
 
     @property
     def differences(self) -> int:
         return sum(not row.matches for row in self.fields)
+
+
+@dataclass(frozen=True, slots=True)
+class InputCredit:
+    office: bytes
+    values: tuple[Value, ...]
 
 
 @dataclass(slots=True)
@@ -127,8 +135,8 @@ def _output_value(field: Field, raw: bytes) -> Value:
 
 def _index_631(
     source: BinaryIO, result: Comparison
-) -> tuple[dict[CreditKey, list[tuple[Value, ...]]], dict[bytes, set[bytes]]]:
-    credits: dict[CreditKey, list[tuple[Value, ...]]] = defaultdict(list)
+) -> tuple[dict[CreditKey, list[InputCredit]], dict[bytes, set[bytes]]]:
+    credits: dict[CreditKey, list[InputCredit]] = defaultdict(list)
     contracts: dict[bytes, set[bytes]] = defaultdict(set)
     for record in _records(source, 8192):
         fields = record.removesuffix(b';').split(b';')
@@ -155,7 +163,7 @@ def _index_631(
         )
         if any(value is None for value in values):
             result.invalid_631 += 1
-        credits[document, contract, unit].append(values)
+        credits[document, contract, unit].append(InputCredit(office, values))
         contracts[document].add(contract)
     return credits, contracts
 
@@ -227,6 +235,8 @@ def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison
             result.unmatched += 1
             continue
 
+        candidate = candidates[0]
+
         # The report can carry debtor-level prior balances for multiple operations.
         prior_rows = credits_631.get((document, contract, b'1'), [])
         prior_values = None
@@ -234,15 +244,16 @@ def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison
             contracts_536[document] == contracts_631[document] == {contract}
             and len(prior_rows) == 1
         ):
+            prior_row = prior_rows[0]
             date = fields.get(b'18')
-            if date is not None and date == prior_rows[0][FORMALIZATION_DATE_INDEX]:
-                prior_values = prior_rows[0]
+            if date is not None and date == prior_row.values[FORMALIZATION_DATE_INDEX]:
+                prior_values = prior_row.values
 
         rows = []
         for index, (column, rule) in enumerate(OUTPUT_FIELDS.items()):
             if rule.restructured_only and unit != b'2':
                 continue
-            sources = prior_values if rule.prior else candidates[0]
+            sources = prior_values if rule.prior else candidate.values
             value_536 = fields.get(column)
             value_631 = None if sources is None else sources[index]
             if value_536 is not None and value_631 is not None:
@@ -255,6 +266,8 @@ def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison
                     group[:2].decode(),
                     group[2:].decode(),
                     tuple(rows),
+                    document_number=document[1:].decode(),
+                    office=candidate.office.decode(),
                 )
             )
     return result
