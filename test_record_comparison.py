@@ -14,9 +14,10 @@ def row_631(
     unit: bytes = b'1',
     final_delimiter: bool = True,
     account: bytes = ACCOUNT,
+    office: bytes = OFFICE,
 ) -> bytes:
     columns = [b'0'] * 64
-    columns[1:4] = [OFFICE, account, unit]
+    columns[1:4] = [office, account, unit]
     columns[5] = b'15-05-2024'
     columns[11:13] = [DOCUMENT[:1], DOCUMENT[1:]]
     columns[22:24] = [b'00000000000500000', b'00000000000003500']
@@ -55,6 +56,31 @@ class OperationComparisonTests(unittest.TestCase):
         )
         self.assertFalse(modified.fields[0].matches)
         self.assertTrue(restructured.fields[0].matches)
+
+    def test_keeps_repeated_operation_numbers_separate_by_office(self) -> None:
+        other_office = b'01000013'
+        other_contract = other_office[-6:] + b'00' + ACCOUNT
+        source = BytesIO(
+            b'\n'.join([row_631(b'00007'), row_631(b'00000', office=other_office)])
+        )
+        result = compare_operations(
+            source,
+            file_536(
+                section_536(7),
+                section_536(8, subaccount=b'002').replace(CONTRACT, other_contract),
+            ),
+        )
+
+        self.assertEqual(
+            [
+                (op.number, op.document_number, op.office, op.fields[0].matches)
+                for op in result.operations
+            ],
+            [
+                (ACCOUNT.decode(), DOCUMENT[1:].decode(), OFFICE.decode(), True),
+                (ACCOUNT.decode(), DOCUMENT[1:].decode(), other_office.decode(), False),
+            ],
+        )
 
     def test_compares_prior_balances_and_formalization_for_one_operation(self) -> None:
         extra = b'\n'.join(

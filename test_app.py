@@ -82,10 +82,12 @@ class FileSelectionTests(unittest.TestCase):
                                 Field('Capital', 6, 34, 'amount'), 123456, 123456
                             ),
                         ),
+                        document_number='000000000001',
+                        office='00000012',
                     ),
                     Operation(
-                        '0000000002',
-                        '000000000000000002',
+                        '0000000001',
+                        '000013000000000001',
                         '02',
                         '001',
                         (
@@ -93,6 +95,8 @@ class FileSelectionTests(unittest.TestCase):
                                 Field('Mora al corte', 17, 60, 'days'), 0, 0
                             ),
                         ),
+                        document_number='000000000002',
+                        office='00000013',
                     ),
                 ]
             )
@@ -103,21 +107,78 @@ class FileSelectionTests(unittest.TestCase):
         first, second, third = self.app.results.get_children()
         self.assertEqual(
             self.app.results.item(first, 'values'),
-            ('0000000001', '✗ Mora al corte', '8 días', '2 días'),
+            (
+                '0000000001',
+                '000000000001',
+                '00000012',
+                '✗ Mora al corte',
+                '8 días',
+                '2 días',
+            ),
         )
         self.assertEqual(tuple(self.app.results.item(first, 'tags')), ('difference',))
         self.assertEqual(
             self.app.results.item(second, 'values'),
-            ('0000000001', '✓ Capital', '1.234,56', '1.234,56'),
+            (
+                '0000000001',
+                '000000000001',
+                '00000012',
+                '✓ Capital',
+                '1.234,56',
+                '1.234,56',
+            ),
         )
         self.assertEqual(tuple(self.app.results.item(second, 'tags')), ('match',))
         self.assertEqual(
             self.app.results.item(third, 'values'),
-            ('0000000002', '✓ Mora al corte', '0 días', '0 días'),
+            (
+                '0000000001',
+                '000000000002',
+                '00000013',
+                '✓ Mora al corte',
+                '0 días',
+                '0 días',
+            ),
         )
         self.assertTrue(self.app.validate_button.instate(['!disabled']))
         self.app.clear_file(0)
         self.assertEqual(self.app.results.get_children(), ())
+
+    def test_filters_each_field_and_resets_empty_results(self) -> None:
+        rule = Field('Mora al corte', 17, 60, 'days')
+        match = FieldComparison(rule, 3, 3)
+        difference = FieldComparison(rule, 8, 2)
+        self.app.all_operations = [
+            Operation('1', '11', '01', '001', (match,), '123', '01'),
+            Operation('2', '22', '01', '002', (match, difference), '456', '02'),
+        ]
+        table = self.app.results
+        selector = self.app.result_filter
+        selector.set('Inconsistencias')
+        selector.event_generate('<<ComboboxSelected>>')
+        self.window.update()
+        (row,) = table.get_children()
+        self.assertEqual(table.item(row, 'values')[0], '2')
+        self.assertTrue(table.tag_has('difference', row))
+        self.app.operation_query.set('1')
+        self.app.find_operation()
+        self.assertIn('no aparece', self.app.status.get())
+
+        selector.current(2)
+        self.app.filter_rows()
+        self.assertEqual(len(table.get_children()), 2)
+        self.assertTrue(all(table.tag_has('match', r) for r in table.get_children()))
+        selector.current(0)
+        self.app.filter_rows()
+        self.assertEqual(len(table.get_children()), 3)
+
+        self.app.all_operations = self.app.all_operations[:1]
+        selector.current(1)
+        self.app.filter_rows()
+        self.assertEqual(table.get_children(), ())
+        self.assertTrue(self.app.search_button.instate(['disabled']))
+        self.app.clear_results()
+        self.assertEqual(selector.current(), 0)
 
     def test_scroll_and_search_reach_rows_outside_the_initial_view(self) -> None:
         self.choose_file(0, 'first.txt')
@@ -130,6 +191,8 @@ class FileSelectionTests(unittest.TestCase):
                 '01',
                 '001',
                 (FieldComparison(rule, i, i), FieldComparison(rule, i, i)),
+                document_number='000000000001',
+                office='00000012',
             )
             for i in range(1, 101)
         ]
