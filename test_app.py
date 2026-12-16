@@ -83,7 +83,7 @@ class FileSelectionTests(unittest.TestCase):
                             ),
                         ),
                         document_number='000000000001',
-                        office='00000012',
+                        office='00130012',
                     ),
                     Operation(
                         '0000000001',
@@ -96,7 +96,7 @@ class FileSelectionTests(unittest.TestCase):
                             ),
                         ),
                         document_number='000000000002',
-                        office='00000013',
+                        office='00130013',
                     ),
                 ]
             )
@@ -108,9 +108,9 @@ class FileSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.app.results.item(first, 'values'),
             (
-                '0000000001',
                 '000000000001',
-                '00000012',
+                '0012',
+                '0000000001',
                 '✗ Mora al corte',
                 '8 días',
                 '2 días',
@@ -120,9 +120,9 @@ class FileSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.app.results.item(second, 'values'),
             (
-                '0000000001',
                 '000000000001',
-                '00000012',
+                '0012',
+                '0000000001',
                 '✓ Capital',
                 '1.234,56',
                 '1.234,56',
@@ -132,9 +132,9 @@ class FileSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.app.results.item(third, 'values'),
             (
-                '0000000001',
                 '000000000002',
-                '00000013',
+                '0013',
+                '0000000001',
                 '✓ Mora al corte',
                 '0 días',
                 '0 días',
@@ -158,7 +158,7 @@ class FileSelectionTests(unittest.TestCase):
         selector.event_generate('<<ComboboxSelected>>')
         self.window.update()
         (row,) = table.get_children()
-        self.assertEqual(table.item(row, 'values')[0], '2')
+        self.assertEqual(table.item(row, 'values')[2], '2')
         self.assertTrue(table.tag_has('difference', row))
         self.app.operation_query.set('1')
         self.app.find_operation()
@@ -192,7 +192,7 @@ class FileSelectionTests(unittest.TestCase):
                 '001',
                 (FieldComparison(rule, i, i), FieldComparison(rule, i, i)),
                 document_number='000000000001',
-                office='00000012',
+                office='00130012',
             )
             for i in range(1, 101)
         ]
@@ -208,11 +208,11 @@ class FileSelectionTests(unittest.TestCase):
         self.app.operation_query.set('0000000050')
         self.app.find_operation()
         first = self.app.results.get_children()[0]
-        self.assertEqual(self.app.results.item(first, 'values')[0], '0000000050')
+        self.assertEqual(self.app.results.item(first, 'values')[2], '0000000050')
         self.assertEqual(self.app.top_row, 98)
         self.app.scroll_results('moveto', '1')
         last = self.app.results.get_children()[-1]
-        self.assertEqual(self.app.results.item(last, 'values')[0], '0000000100')
+        self.assertEqual(self.app.results.item(last, 'values')[2], '0000000100')
         self.assertEqual(self.app.scrollbar.get()[1], 1.0)
 
     def test_formats_signed_amounts(self) -> None:

@@ -266,7 +266,7 @@ class FileSelectionApp(ttk.Frame):
             self.pair_tooltips.append(CounterTooltip(label, message))
         navigation = ttk.Frame(results_panel)
         navigation.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(0, 4))
-        ttk.Label(navigation, text='Operación').pack(side='left', padx=(0, 5))
+        ttk.Label(navigation, text='Contrato').pack(side='left', padx=(0, 5))
         self.operation_entry = ttk.Entry(
             navigation, textvariable=self.operation_query, width=20
         )
@@ -289,9 +289,9 @@ class FileSelectionApp(ttk.Frame):
         self.results = ttk.Treeview(
             results_panel,
             columns=(
-                'operation',
                 'document',
                 'office',
+                'operation',
                 'field',
                 'value_536',
                 'value_631',
@@ -302,9 +302,9 @@ class FileSelectionApp(ttk.Frame):
             height=8,
         )
         for column, text, width, minwidth, anchor in (
-            ('operation', 'Operación', 103, 90, 'w'),
-            ('document', 'Cédula', 118, 101, 'w'),
+            ('document', 'Identificación', 118, 101, 'w'),
             ('office', 'Oficina', 85, 73, 'w'),
+            ('operation', 'Contrato', 103, 90, 'w'),
             ('field', 'Campo comparado', 245, 152, 'w'),
             ('value_536', 'Valor en el 536', 137, 105, 'e'),
             ('value_631', 'Valor en el 631', 137, 105, 'e'),
@@ -493,7 +493,7 @@ class FileSelectionApp(ttk.Frame):
             if query in (operation.number, operation.contract)
         ]
         if not matches:
-            self.status.set('La operación no aparece en los resultados visibles.')
+            self.status.set('El contrato no aparece en los resultados visibles.')
             return
         self.status.set('Cruce completado.')
         self.show_rows(next((row for row in matches if row > self.top_row), matches[0]))
@@ -544,9 +544,9 @@ class FileSelectionApp(ttk.Frame):
                     '',
                     'end',
                     values=(
-                        operation.number,
                         operation.document_number,
-                        operation.office,
+                        operation.office[-4:],
+                        operation.number,
                         f'{symbol} {row.rule.label}',
                         format_value(row.value_536, row.rule.kind),
                         format_value(row.value_631, row.rule.kind),

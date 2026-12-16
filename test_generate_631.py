@@ -19,7 +19,7 @@ class Generate631Tests(unittest.TestCase):
         self.destination = Path(temporary.name) / '631.txt'
 
     def test_creates_one_partial_gof_row_per_operation(self) -> None:
-        initial = header(10)
+        initial = header(11)
         initial = initial[:17] + b'30042024' + initial[25:]
         contract = b'123456000000000123'
         self.source.write_bytes(
@@ -34,7 +34,8 @@ class Generate631Tests(unittest.TestCase):
                     _detail(7, b'06', b'02002', b'00000000001234.56'),
                     _detail(8, b'17', b'02002', b'00000000000000002'),
                     _detail(9, b'18', b'02002', b'00000000014042024'),
-                    record(10, b'6', 9),
+                    _detail(10, b'23', b'02002', b'00000000000000003'),
+                    record(11, b'6', 9),
                 ]
             )
         )
@@ -53,6 +54,7 @@ class Generate631Tests(unittest.TestCase):
         self.assertEqual(restructured[5], b'14-04-2024')
         self.assertEqual(restructured[33], b'00000000000123456')
         self.assertEqual(restructured[59], b'00002')
+        self.assertEqual(restructured[10], b'003')
         self.assertEqual(modified[59], b'')
         self.assertEqual(restructured[22], b'')
 

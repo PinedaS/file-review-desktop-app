@@ -12,6 +12,7 @@ FIELD_WIDTHS = {
     8: 17,
     9: 3,
     10: 3,
+    11: 3,
     18: 1,
     21: 2,
     34: 17,
@@ -61,7 +62,11 @@ def _gof_row(
     row[45] = cutoff
     for column, rule in OUTPUT_FIELDS.items():
         position = rule.input_position
-        if rule.prior or (group[:2] == b'01' and position not in (9, 18)):
+        if (
+            position is None
+            or rule.prior
+            or (group[:2] == b'01' and position not in (9, 11, 18))
+        ):
             continue
         value = fields.get(column)
         if rule.kind == 'date' and isinstance(value, bytes):

@@ -13,7 +13,7 @@ Value = int | bytes | None
 class Field:
     label: str
     output_column: int
-    input_position: int
+    input_position: int | None = None
     kind: str = 'integer'
     restructured_only: bool = False
     prior: bool = False
@@ -48,7 +48,23 @@ FIELDS = (
     Field('Plazo posterior', 35, 44, restructured_only=True),
     Field('Tipo de reestructuración', 36, 45, restructured_only=True),
 )
-OUTPUT_FIELDS = {f'{rule.output_column:02}'.encode(): rule for rule in FIELDS}
+ADDITIONAL_FIELDS = (
+    Field('Provisión previa', 13, kind='amount'),
+    Field('Provisión al formalizar', 14, kind='amount'),
+    Field('Provisión al corte', 15, kind='amount'),
+    Field('Mora previa', 16, kind='days'),
+    Field('Gracia de intereses (meses)', 23, 11),
+    Field('Calificación previa', 24),
+    Field('Altura de vida al formalizar', 29),
+    Field('Tipo de tasa previa', 30),
+    Field('Puntos de tasa previa', 31, kind='amount'),
+    Field('Plazo inicial', 34),
+)
+DIRECT_FIELDS = {f'{rule.output_column:02}'.encode(): rule for rule in FIELDS}
+OUTPUT_FIELDS = {
+    **DIRECT_FIELDS,
+    **{f'{rule.output_column:02}'.encode(): rule for rule in ADDITIONAL_FIELDS},
+}
 FORMALIZATION_DATE_INDEX = FIELDS.index(OUTPUT_FIELDS[b'18'])
 
 
@@ -133,8 +149,85 @@ def _output_value(field: Field, raw: bytes) -> Value:
     return int(sign + digits)
 
 
+@dataclass(slots=True)
+class SourceRows:
+    parents: dict[tuple[bytes, bytes], list[dict[int, bytes]]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
+    children: dict[CreditKey, dict[int, bytes] | None] = field(default_factory=dict)
+
+    def add(self, document: bytes, contract: bytes, fields: list[bytes]) -> None:
+        indicator = fields[18]
+        if indicator not in (b'1', b'2'):
+            return
+        if fields[3] == b'1':
+            positions = (2, 3, 5, 18, 23, 26, 27, 29, 30, 31, 32, 33, 41)
+            self.parents[document, indicator].append(
+                {i: fields[i - 1] for i in positions}
+            )
+        else:
+            key = document, contract, indicator
+            positions = (2, 3, 5, 11, 18, 37, 38, 39, 50, 51)
+            self.children[key] = (
+                None if key in self.children else {i: fields[i - 1] for i in positions}
+            )
+
+
+def _number(raw: bytes) -> int | None:
+    return int(raw) if raw.isdigit() and len(raw) <= 17 else None
+
+
+def _additional_values(rows: SourceRows, key: CreditKey) -> dict[int, Value]:
+    child = rows.children.get(key)
+    if not child:
+        return {}
+    values: dict[int, Value] = {23: _number(child[11])}
+    for column, positions in ((14, (37, 38, 39)), (15, (50, 51))):
+        parts = [_number(child[i]) for i in positions]
+        if None not in parts:
+            values[column] = sum(parts)
+
+    document, _, indicator = key
+    parents = rows.parents.get((document, indicator))
+    if not parents:
+        return values
+    provisions = [_number(parent[i]) for parent in parents for i in (26, 27)]
+    if None not in provisions:
+        values[13] = sum(provisions)
+    days = [_number(parent[29]) for parent in parents]
+    if None not in days:
+        values[16] = max(days)
+
+    if not child[5].strip():
+        return values
+    dated = [parent for parent in parents if parent[5] == child[5]]
+    if not dated:
+        return values
+    same_contract = [p for p in dated if (p[2], p[3]) == (child[2], child[3])]
+    ratings = [
+        _number(p[30])
+        for p in same_contract or [p for p in dated if p[18] == child[18]]
+    ]
+    if (
+        ratings
+        and None not in ratings
+        and (not same_contract or len(set(ratings)) == 1)
+    ):
+        values[24] = max(ratings)
+
+    balances = [_number(p[23]) for p in dated]
+    if None not in balances:
+        largest = max(balances)
+        leaders = [p for p, balance in zip(dated, balances) if balance == largest]
+        for column, position in ((29, 41), (30, 31), (31, 32), (34, 33)):
+            options = {_number(p[position]) for p in leaders}
+            if len(options) == 1:
+                values[column] = options.pop()
+    return values
+
+
 def _index_631(
-    source: BinaryIO, result: Comparison
+    source: BinaryIO, result: Comparison, rows: SourceRows
 ) -> tuple[dict[CreditKey, list[InputCredit]], dict[bytes, set[bytes]]]:
     credits: dict[CreditKey, list[InputCredit]] = defaultdict(list)
     contracts: dict[bytes, set[bytes]] = defaultdict(set)
@@ -158,6 +251,7 @@ def _index_631(
             document_type + document_number,
             office[-6:] + b'00' + account,
         )
+        rows.add(document, contract, fields)
         values = tuple(
             _input_value(rule, fields[rule.input_position - 1]) for rule in FIELDS
         )
@@ -201,7 +295,8 @@ def read_536_sections(
 
 def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison:
     result = Comparison()
-    credits_631, contracts_631 = _index_631(source_631, result)
+    source_rows = SourceRows()
+    credits_631, contracts_631 = _index_631(source_631, result, source_rows)
     credits_536: dict[CreditKey, list[tuple[bytes, dict[bytes, Value]]]] = defaultdict(
         list
     )
@@ -250,12 +345,18 @@ def compare_operations(source_631: BinaryIO, source_536: BinaryIO) -> Comparison
                 prior_values = prior_row.values
 
         rows = []
-        for index, (column, rule) in enumerate(OUTPUT_FIELDS.items()):
+        for index, (column, rule) in enumerate(DIRECT_FIELDS.items()):
             if rule.restructured_only and unit != b'2':
                 continue
             sources = prior_values if rule.prior else candidate.values
             value_536 = fields.get(column)
             value_631 = None if sources is None else sources[index]
+            if value_536 is not None and value_631 is not None:
+                rows.append(FieldComparison(rule, value_536, value_631))
+        extra = _additional_values(source_rows, (document, contract, unit))
+        for rule in ADDITIONAL_FIELDS:
+            value_536 = fields.get(f'{rule.output_column:02}'.encode())
+            value_631 = extra.get(rule.output_column)
             if value_536 is not None and value_631 is not None:
                 rows.append(FieldComparison(rule, value_536, value_631))
         if rows:
