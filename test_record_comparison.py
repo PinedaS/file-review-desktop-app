@@ -17,7 +17,8 @@ def row_631(
     office: bytes = OFFICE,
 ) -> bytes:
     columns = [b'0'] * 64
-    columns[1:4] = [office, account, unit]
+    columns[1:4] = [office, account, b'2']
+    columns[18] = unit
     columns[5] = b'15-05-2024'
     columns[11:13] = [DOCUMENT[:1], DOCUMENT[1:]]
     columns[22:24] = [b'00000000000500000', b'00000000000003500']
@@ -83,39 +84,26 @@ class OperationComparisonTests(unittest.TestCase):
             ],
         )
 
-    def test_compares_prior_balances_and_formalization_for_one_operation(self) -> None:
-        extra = b'\n'.join(
-            b'000000005536' + column + b'01001' + value
-            for column, value in (
-                (b'04', b'+00000000004000.00'),
-                (b'05', b'+00000000000025.00'),
-                (b'06', b'+00000000004900.00'),
-                (b'07', b'+00000000000020.50'),
-                (b'18', b'+00000000015052024'),
-            )
-        )
-        section = section_536(20) + b'\n' + extra
-        result = compare_operations(BytesIO(row_631(b'00000')), file_536(section))
-        operation = result.operations[0]
-        self.assertEqual(operation.differences, 3)
-        self.assertEqual(result.inconsistent_rows, {0: row_631(b'00000')})
-        self.assertEqual(
-            [(item.rule.output_column, item.matches) for item in operation.fields],
-            [(4, False), (5, False), (17, False), (6, True), (7, True)],
-        )
+    def test_parent_cannot_match_or_enter_the_export(self) -> None:
+        parent = row_631(b'00001').split(b';')
+        parent[3] = b'1'
+        parent = b';'.join(parent)
+        report = compare_operations(BytesIO(parent), file_536(section_536(28)))
+        self.assertEqual(report.unmatched, 1)
+        self.assertFalse(report.operations)
+        self.assertFalse(report.inconsistent_rows)
 
-        another_account = row_631(b'00000', account=b'0000000035')
-        result = compare_operations(
-            BytesIO(b'\n'.join([row_631(b'00000'), another_account])), file_536(section)
-        )
-        self.assertEqual(
-            [item.rule.output_column for item in result.operations[0].fields],
-            [17, 6, 7],
-        )
+        child = row_631(b'00009')
+        source = BytesIO(b'\n'.join([parent, child, parent]))
+        report = compare_operations(source, file_536(section_536(28)))
+        self.assertEqual(report.ambiguous, 0)
+        self.assertEqual(report.inconsistent_rows, {1: child})
+        self.assertEqual(report.operations[0].fields[0].value_631, 9)
 
-    def test_compares_child_and_prior_contract_fields(self) -> None:
+    def test_ignores_all_parent_fields(self) -> None:
         def source_row(role, account, values):
-            fields = row_631(b'00000', role, account=account).split(b';')
+            fields = row_631(b'00000', account=account).split(b';')
+            fields[3] = role
             fields[4] = b'15-05-2024'
             fields[18] = b'2'
             for position, value in values.items():
@@ -132,6 +120,8 @@ class OperationComparisonTests(unittest.TestCase):
             {23: 200, 26: 30, 27: 4, 29: 5, 30: 4, 41: 6, 31: 7, 32: 125, 33: 36},
         )
         expected = {
+            4: 100,
+            5: 50,
             13: 46,
             14: 125,
             15: 230,
@@ -146,18 +136,19 @@ class OperationComparisonTests(unittest.TestCase):
         details = [section_536(0, b'02')]
         for column, value in expected.items():
             raw = f'{value:017}'
-            if column in (13, 14, 15, 31):
+            if column in (4, 5, 13, 14, 15, 31):
                 raw = f'{value // 100:014}.{value % 100:02}'
             details.append(f'000000005536{column}02001+{raw}'.encode())
         source = BytesIO(b'\n'.join([child, first, second]))
         report = compare_operations(source, file_536(*details))
         rows = report.operations[0].fields
         self.assertEqual(
-            {r.rule.output_column: r.value_631 for r in rows}, {17: 0, **expected}
+            {r.rule.output_column: r.value_631 for r in rows},
+            {17: 0, 14: 125, 15: 230, 23: 3},
         )
         self.assertTrue(all(r.matches for r in rows))
 
-        report = compare_operations(BytesIO(child), file_536(*details))
+        self.assertEqual(report, compare_operations(BytesIO(child), file_536(*details)))
         self.assertEqual(
             [r.rule.output_column for r in report.operations[0].fields],
             [17, 14, 15, 23],
