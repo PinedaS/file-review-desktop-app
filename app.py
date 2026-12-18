@@ -9,7 +9,7 @@ from tkinter import filedialog, ttk
 from tkinter.font import nametofont
 
 from generate_631 import GenerationError, export_inconsistencies, generate_631
-from record_comparison import Comparison, Operation, compare_operations
+from record_comparison import Comparison, Operation, compare_operations, split_631
 
 FORMAT_631_SLOT = 0
 FORMAT_536_SLOT = 1
@@ -405,7 +405,7 @@ class FileSelectionApp(ttk.Frame):
                     header[:8].isdigit()
                     and header[8:9] == b'1'
                     and b';' not in header
-                    and len(sample.removesuffix(b';').split(b';')) == 64
+                    and len(split_631(sample)) == 64
                 ):
                     self.validation_result.put(None)
                     return
