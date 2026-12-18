@@ -18,19 +18,19 @@ Usa **Buscar** para localizar un contrato de 10 dígitos dentro del filtro selec
 
 Pulsa **Descargar inconsistencias (631)** y elige dónde guardar el TXT. El botón se habilita cuando el cruce encuentra al menos una inconsistencia.
 
-Si un contrato tiene tres campos en rojo, en el TXT aparece una sola vez la fila completa del 631, con sus valores originales. El archivo conserva el orden de entrada e incluye todas las operaciones con inconsistencias, incluso si tienes seleccionado el filtro **Coincidencias**.
+Si un contrato tiene tres campos en rojo, en el TXT aparece una sola vez la fila hijo completa del 631, con sus valores originales. El archivo conserva el orden de entrada e incluye todas las operaciones con inconsistencias, incluso si tienes seleccionado el filtro **Coincidencias**.
 
 Los registros **sin pareja** y **sin pareja única** quedan fuera de la descarga porque no se pudieron comparar.
 
 ### Qué se compara
 
-El cruce busca el mismo documento, contrato y unidad de captura. Si encuentra una sola pareja, compara los campos que reconoce para esa unidad y que vienen en los dos archivos.
+El validador toma únicamente las filas hijo del 631 (campo 4 igual a `2`). Para cada operación del 536 busca una coincidencia por documento, contrato y unidad de captura. El campo 19 del 631 indica si el crédito es modificado (`1`) o reestructurado (`2`).
 
-Los saldos previos se comparan como referencia cuando el deudor tiene una sola operación en ambos archivos y se encuentra un registro previo único con la misma fecha de formalización.
+Si solo existe una fila padre, la operación del 536 cuenta como **sin pareja**. Si la misma clave se repite en el 536 o entre los hijos del 631, cuenta como **sin pareja única**. El contador de inconsistencias solo incluye operaciones que se pudieron comparar.
 
 Para las provisiones al formalizar se suman los campos 37, 38 y 39 del 631. Al corte se suman el 50 y el 51. El período de gracia de intereses viene del campo 11.
 
-La provisión previa y la mora previa se calculan con las obligaciones anteriores del mismo cliente e indicador. Para la calificación, la altura, la tasa y el plazo también se tiene en cuenta la fecha. Si faltan datos o hay un empate que da valores distintos, se omite el campo afectado.
+El cruce omite nueve columnas del 536 que dependen de las obligaciones anteriores. Son los saldos previos de capital e intereses (04 y 05), la provisión previa (13), la mora previa (16), la calificación previa (24), la altura de vida (29), el tipo y los puntos de la tasa previa (30 y 31) y el plazo inicial (34).
 
 ## Generar un 631
 
