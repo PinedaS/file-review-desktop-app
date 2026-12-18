@@ -8,6 +8,8 @@ Descarga [FileReviewDesktop.exe](https://github.com/PinedaS/file-review-desktop-
 
 ## Comparar operaciones
 
+El 631 debe tener 64 campos separados por punto y coma. Puedes cargarlo tal como lo recibes, tanto si la línea termina en el último campo como si lleva un punto y coma adicional con o sin espacios al final. La descarga de inconsistencias conserva el formato original de cada fila.
+
 1. Carga el 631 y el 536 del mismo corte.
 2. Pulsa **Cruzar 631 y 536**. Si los archivos están invertidos, pulsa **Intercambiar y cruzar** para corregir el orden y continuar. **Cancelar** conserva la selección original.
 3. En **Mostrar**, elige **Inconsistencias** para ver las filas rojas o **Coincidencias** para ver las verdes. **Todos** recupera la tabla completa.

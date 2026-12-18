@@ -154,6 +154,15 @@ class OperationComparisonTests(unittest.TestCase):
             [17, 14, 15, 23],
         )
 
+    def test_ignores_padding_after_delimiter_and_exports_original_row(self) -> None:
+        child = row_631(b'00000') + b' '
+        report = compare_operations(BytesIO(child), file_536(section_536(5)))
+        self.assertEqual(report.invalid_631, 0)
+        self.assertEqual(report.inconsistent_rows, {0: child})
+        invalid = compare_operations(BytesIO(child + b'1'), file_536(section_536(5)))
+        self.assertEqual(invalid.invalid_631, 1)
+        self.assertFalse(invalid.operations)
+
     def test_excludes_duplicates_in_either_file(self) -> None:
         source = BytesIO(b'\n'.join([row_631(b'00001'), row_631(b'00002')]))
         result = compare_operations(source, file_536(section_536(7)))

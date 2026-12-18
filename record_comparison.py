@@ -170,12 +170,19 @@ def _child_values(fields: list[bytes]) -> tuple[Value, ...]:
     return tuple(values)
 
 
+def split_631(record: bytes) -> list[bytes]:
+    fields = record.split(b';')
+    if len(fields) == 65 and not fields[-1].strip():
+        fields.pop()
+    return fields
+
+
 def _index_631(
     source: BinaryIO, result: Comparison
 ) -> dict[CreditKey, list[InputCredit]]:
     credits: dict[CreditKey, list[InputCredit]] = defaultdict(list)
     for line, record in enumerate(_records(source, 8192)):
-        fields = record.removesuffix(b';').split(b';')
+        fields = split_631(record)
         if fields[3:4] == [b'1']:
             continue
         if len(fields) != 64 or fields[3] != b'2':
